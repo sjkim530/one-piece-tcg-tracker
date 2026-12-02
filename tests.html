@@ -866,6 +866,16 @@
   });
 
   describe('market verdict evidence');
+  it('shows exact 15/20 percent median milestones without making a rising card Sell', () => {
+    const prior = Array.from({ length: 30 }, (_, day) => [day, 10000]);
+    eq(OQ_MARKET.priceContext(prior, 30, 11500).milestone, 15);
+    eq(OQ_MARKET.priceContext(prior, 30, 12000).milestone, 20);
+    eq(OQ_MARKET.priceContext(prior, 30, 12000).nextPrice, null);
+    eq(OQ_MARKET.priceContext(prior.slice(-23), 30, 11500).gain, null);
+    const rising = Array.from({ length: 36 }, (_, day) => [day, day >= 29 ? 12500 : 10000, null]);
+    eq(OQ_MARKET.analyze(rising, 35, 'SR').call, 'Hold');
+    eq(OQ_MARKET.analyze(rising, 35, 'SR').priceContext.milestone, 20);
+  });
   it('says Sell on a confirmed recent decline without six months of history or a listing', () => {
     const points = Array.from({ length: 36 }, (_, day) => [day, day >= 32 ? 9700 : 10000, null]);
     const verdict = OQ_MARKET.analyze(points, 35, 'SR');

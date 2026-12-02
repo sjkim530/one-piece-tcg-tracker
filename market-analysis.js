@@ -3,7 +3,7 @@ const OQ_MARKET = (() => {
   'use strict';
 
   const defaultShipping = 500;
-  const summaryVersion = 4;
+  const summaryVersion = 5;
   const strategy = 'direct-sell-v1';
   const earlyExitConfirmations = 1;
   const tradeRarities = new Set(['R', 'SR', 'SEC', 'SP', 'TR', 'L', 'PR', 'DON']);
@@ -78,6 +78,24 @@ const OQ_MARKET = (() => {
     return `Sell: the market is weakening. Market Price is ${(exit.drop * 100).toFixed(1)}% below its highest seven-day median in the last 30 days, and the latest seven-day median is below the previous week’s median.`;
   }
 
+  function priceContext(points, day, market, earlyExit = {}) {
+    if (!Number.isInteger(day) || !Number.isFinite(market) || market <= 0) return null;
+    const prior = new Map();
+    for (const [date, price] of points) {
+      if (Number.isInteger(date) && date >= day - 30 && date < day && Number.isFinite(price) && price > 0) prior.set(date, price);
+    }
+    const median = prior.size >= 24 ? percentile([...prior.values()], .5) : null;
+    const gain = median > 0 ? market / median - 1 : null;
+    const price15 = median > 0 ? Math.ceil(median * 1.15 - 1e-9) : null;
+    const price20 = median > 0 ? Math.ceil(median * 1.20 - 1e-9) : null;
+    const milestone = median == null ? null : market >= price20 ? 20 : market >= price15 ? 15 : 0;
+    return { day, priorQuotes: prior.size, median, gain, price15, price20, milestone,
+      nextMilestone: milestone == null || milestone === 20 ? null : milestone === 15 ? 20 : 15,
+      nextPrice: milestone == null || milestone === 20 ? null : milestone === 15 ? price20 : price15,
+      recentHigh: earlyExit.ready ? earlyExit.reference : null,
+      recentHighChange: earlyExit.ready ? -earlyExit.drop : null };
+  }
+
   function ebaySoldSearch(card, printing) {
     const number = /^\d+$/.test(card.card_set_id) ? '' : card.card_set_id;
     const query = [card.card_name.replace(/[()]/g, ' '), number || card.set_name,
@@ -135,6 +153,7 @@ const OQ_MARKET = (() => {
     if (!(Number.isFinite(market) && market > 0)) return insufficient('Wait for a positive Market Price.');
     const policy = eligibility(market, effectiveRarity);
     const earlyExit = recentExit(points, day, policy);
+    const context = priceContext(points, day, market, earlyExit);
 
     const history = [];
     const quarter = [];
@@ -161,7 +180,7 @@ const OQ_MARKET = (() => {
     if (!full || !(low > 0)) {
       if (earlyExit.triggered) return { ...policy, call: 'Sell Now', reason: recentExitReason(earlyExit),
         day, market, low, momentum: earlyExit.weekMomentum, horizon: 7, evidence: 'recent', earlyExit,
-        sellPath: 'recent-decline', sellEligible: true, eligible: true };
+        sellPath: 'recent-decline', sellEligible: true, eligible: true, priceContext: context };
       const horizon = enoughFor30 && (last40 >= 18 || full) ? 30 :
         last21 >= 10 && recent.length >= 4 && twoWeeksAgo.length >= 4 ? 14 : null;
       if (!horizon) {
@@ -173,7 +192,7 @@ const OQ_MARKET = (() => {
       if (!(low > 0)) reason = 'Hold: keep the card or wait for a better entry. The recent-decline Sell conditions are not met, and the longer-term rule lacks a current lowest listing.';
       else if (momentum >= .05) reason = 'Recent prices are rising. If you already own it, keep it for now. If you’re buying, wait for a pullback or more price history.';
       else if (momentum <= -.05) reason = 'Hold: keep the card for now and wait for prices to stabilize before buying. The Sell conditions are not met.';
-      return { ...policy, call: 'Hold', reason, day, market, low, momentum, horizon, evidence: 'limited', earlyExit };
+      return { ...policy, call: 'Hold', reason, day, market, low, momentum, horizon, evidence: 'limited', earlyExit, priceContext: context };
     }
 
     const recentMedian = percentile(recent, .5);
@@ -228,7 +247,7 @@ const OQ_MARKET = (() => {
     }
     return { call, reason, day, market, low, momentum, horizon: 30, evidence: 'full', year, recentRange,
       ...policy, buyEligible, sellEligible: sellEligible || earlyExit.triggered, eligible: eligible || earlyExit.triggered,
-      earlyExit, sellPath: call === 'Sell Now' ? earlyExit.triggered ? 'recent-decline' : 'percentile' : null,
+      earlyExit, priceContext: context, sellPath: call === 'Sell Now' ? earlyExit.triggered ? 'recent-decline' : 'percentile' : null,
       buyReason: distinct ? policy.buyReason : 'Buy needs distinct buy and sell thresholds.',
       originalSellReason: distinct ? policy.sellReason : 'The original Sell path needs distinct buy and sell thresholds.',
       sellReason: earlyExit.triggered ? recentExitReason(earlyExit) : distinct ? policy.sellReason : 'The original Sell path needs distinct buy and sell thresholds.', buy, sell };
@@ -302,7 +321,7 @@ const OQ_MARKET = (() => {
     return analyzeSealedQuote(sealedQuote(points), today, singlesMoves, singlesCount);
   }
 
-  return { analyze, eligibility, recentExit, strategy, analyzeSealed, analyzeSealedQuote, sealedQuote, marketWindow, saleProceeds, defaultShipping, summaryVersion,
+  return { analyze, eligibility, recentExit, priceContext, strategy, analyzeSealed, analyzeSealedQuote, sealedQuote, marketWindow, saleProceeds, defaultShipping, summaryVersion,
     ebaySoldSearch, ebayItemId, summarizeComps, watchTargets };
 })();
 

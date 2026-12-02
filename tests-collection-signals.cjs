@@ -7,7 +7,7 @@ const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
 
 function harness() {
-  const nodes = new Map(), badges = [];
+  const nodes = new Map(), badges = [], contexts = [];
   function $(selector) {
     if (!nodes.has(selector)) nodes.set(selector, { textContent: '', disabled: false });
     return nodes.get(selector);
@@ -15,15 +15,17 @@ function harness() {
   const card = { id: 7, printing: 'Foil', alt_printing: { printing: 'Normal' } };
   const S = { byKey: { '7': card } };
   const run = { signals: new Map() };
-  const context = vm.createContext({ S, $, $$: () => badges,
+  const context = vm.createContext({ S, $, $$: selector => selector === '[data-collection-context]' ? contexts : badges,
     C: { qtyOf: item => item.qty ?? 1, isGraded: item => !!item.grader },
     esc: value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char])),
     signalLabels: { 'Sell Now': 'Sell' }, collectionHistoryRun: run,
+    E: { money: value => '$' + value.toFixed(2) },
     fetch() { throw Error('Collection badges must reuse the existing scan'); }
   });
   const printing = source.slice(source.indexOf('  function holdingPrinting('), source.indexOf('  function priceForKey('));
   const helpers = source.slice(source.indexOf('  function collectionSignal('), source.indexOf('  function refreshCollectionSignals('));
-  vm.runInContext(printing + '\nconst holdingKey=(key,printing)=>JSON.stringify([String(key),printing]);\n' + helpers, context);
+  const markup = source.slice(source.indexOf('  function marketContextMarkup('), source.indexOf('  function scannerExplanation('));
+  vm.runInContext(printing + '\nconst holdingKey=(key,printing)=>JSON.stringify([String(key),printing]);\n' + markup + helpers, context);
   const api = vm.runInContext('({collectionSignal,collectionSignalBadge,isSellNow,renderCollectionSignals})', context);
   const key = finish => JSON.stringify(['7', finish]);
   const item = (id = 'a', finish = 'Foil') => ({ id, key: '7', printing: finish, qty: 1, cond: 'NM' });
@@ -31,7 +33,8 @@ function harness() {
     const node = { tagName, dataset: { collectionSignal: id }, setAttribute(name, value) { this[name] = value; } };
     badges.push(node); return node;
   }
-  return { api, context, S, run, key, item, badge, $ };
+  const contextNode = id => { const node = { dataset: { collectionContext: id }, innerHTML: '' }; contexts.push(node); return node; };
+  return { api, context, S, run, key, item, badge, contextNode, $ };
 }
 
 test('Buy/Sell/Hold use exact catalog ID and finish without leaking another finish verdict', () => {
@@ -94,4 +97,25 @@ test('async refresh updates gallery and edit badges and preserves unique-finish 
   h.run.signals.set(h.key('Foil'), { call: 'Buy Now', reason: 'Buy evidence.' }); h.api.renderCollectionSignals(items);
   assert.equal(h.$('#col-sell').textContent, 'Sell (0)');
   assert.equal(gallery.textContent, 'Buy'); assert.equal(edit.dataset.call, 'Buy Now');
+});
+
+test('visible context follows exact finish asynchronously and clears on loading, unavailable, stale or inapplicable holdings', () => {
+  const h = harness(), day = Math.floor(Date.now() / 86400000);
+  const context = { day, gain: .182, recentHighChange: -.036, milestone: 15, nextMilestone: 20, nextPrice: 1200 };
+  const other = { day, gain: -.1, recentHighChange: .02, milestone: 0, nextMilestone: 15, nextPrice: 2300 };
+  h.run.signals.set(h.key('Foil'), { call: 'Sell Now', reason: 'Weakening.', priceContext: context });
+  h.run.signals.set(h.key('Normal'), { call: 'Hold', reason: 'Keep.', priceContext: other });
+  const gallery = h.contextNode('a'), edit = h.contextNode('a'), normal = h.contextNode('b');
+  const items = [h.item('a'), h.item('b', 'Normal')]; h.api.renderCollectionSignals(items);
+  assert.equal(gallery.innerHTML, edit.innerHTML);
+  assert.match(gallery.innerHTML, /\+18\.2% vs 30d median/); assert.match(gallery.innerHTML, /−3\.6% vs recent high/);
+  assert.match(gallery.innerHTML, /15%\+ milestone · 20% at \$12\.00/);
+  assert.match(normal.innerHTML, /−10\.0% vs 30d median/); assert.match(normal.innerHTML, /\+2\.0% vs recent high/);
+  h.run.signals.get(h.key('Foil')).priceContext = { ...context, milestone: 20, nextPrice: null, gain: .23 };
+  h.api.renderCollectionSignals(items); assert.match(gallery.innerHTML, /20%\+ milestone/); assert.doesNotMatch(gallery.innerHTML, /25%|20% at/);
+  items[0].grader = 'PSA'; h.api.renderCollectionSignals(items); assert.equal(gallery.innerHTML, ''); delete items[0].grader;
+  h.run.signals.get(h.key('Foil')).priceContext.day = day - 4;
+  h.api.renderCollectionSignals(items); assert.equal(gallery.innerHTML, '');
+  h.run.signals.clear(); h.api.renderCollectionSignals(items); assert.equal(normal.innerHTML, '');
+  vm.runInContext('collectionHistoryRun={}', h.context); h.api.renderCollectionSignals(items); assert.equal(normal.innerHTML, '');
 });

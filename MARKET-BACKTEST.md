@@ -1,5 +1,19 @@
 # Card market backtest
 
+Price context shown beside a verdict does not add a new trading rule. The
+30-day median uses at least 24 distinct quotes on the 30 calendar dates before
+the latest quote, excluding the latest date. Signed median change compares
+Market Price with that baseline. Signed recent-high change compares it with
+the highest rolling seven-day median used by the recent-decline rule. These
+are different references, so one can be positive while the other is negative.
+The 15% and 20% marks are informational milestones; the displayed cent target
+rounds up. After 20%, no arbitrary higher target is invented. A strongly
+rising card may remain Hold even above 20%. The follow-up gain study did not
+support adding a gain-only Sell path: all four tested training profiles had
+positive product-weighted median 14-day returns after their gain triggers,
+which would cut winners short. Verdict strategy remains `direct-sell-v1`;
+summary schema 5 adds context without relabeling past verdicts.
+
 **Earlier rules:** The published figures below used a $10 minimum for both Buy
 and Sell. The subsequent `rarity-sell-v1` strategy applied rarity-based
 eligibility only to Sell while keeping Buy at $10. The later

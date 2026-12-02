@@ -6,7 +6,7 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '3.11.0';
+  const APP_VERSION = '3.12.0';
 
   const $  = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
@@ -1795,6 +1795,23 @@
     }
   }
 
+  function marketContextMarkup(analysis) {
+    const context = analysis?.priceContext;
+    if (!context || !['Buy Now', 'Sell Now', 'Hold'].includes(analysis.call)) return '';
+    const today = Math.floor(Date.now() / 86400000);
+    if (!Number.isInteger(context.day) || context.day > today || context.day < today - 3) return '';
+    const signed = value => {
+      const rounded = Math.round(value * 1000) / 10;
+      return `${rounded < 0 ? '−' : rounded > 0 ? '+' : ''}${Math.abs(rounded).toFixed(1)}%`;
+    };
+    const rows = [];
+    if (Number.isFinite(context.gain)) rows.push(`${signed(context.gain)} vs 30d median`);
+    if (Number.isFinite(context.recentHighChange)) rows.push(`${signed(context.recentHighChange)} vs recent high`);
+    if (context.milestone >= 15) rows.push(`${context.milestone}%+ milestone` + (context.nextPrice != null ? ` · ${context.nextMilestone}% at ${E.money(context.nextPrice / 100, 2)}` : ''));
+    else if (context.nextPrice != null) rows.push(`${context.nextMilestone}% at ${E.money(context.nextPrice / 100, 2)}`);
+    return rows.length ? `<span class="signal-price-context">${rows.map(row => `<span>${esc(row)}</span>`).join('')}</span>` : '';
+  }
+
   function scannerExplanation(analysis) {
     const exclusions = analysis.evidence === 'full' ? [!analysis.buyEligible && analysis.buyReason, !analysis.sellEligible && analysis.sellReason]
       .filter(reason => reason && !analysis.reason.includes(reason)) : [];
@@ -1875,6 +1892,7 @@
         <span class="signal-identity"><strong>${esc(card.card_name)}</strong>
           <span class="small muted">${esc(label)}</span>
           <span class="market-call" data-call="${esc(analysis.call)}">${esc(signalLabels[analysis.call])}</span>
+          ${marketContextMarkup(analysis)}
         </span>
         <span class="signal-quote">
           <span class="small muted">TCGplayer Market Price</span>
@@ -2607,7 +2625,7 @@
     if (!signal) return unavailable('Market history could not be loaded for this exact finish.');
     const labels = { 'Buy Now': 'Buy', 'Sell Now': 'Sell', Hold: 'Hold', 'Insufficient data': 'No clear signal' };
     if (!Object.hasOwn(labels, signal.call)) return unavailable('A market verdict is unavailable for this finish.');
-    return { call: signal.call, label: labels[signal.call],
+    return { call: signal.call, label: labels[signal.call], analysis: signal,
       reason: `Raw near-mint ${printing} market reference. ${signal.reason || 'Open card details to review the price evidence.'}` };
   }
 
@@ -2615,8 +2633,9 @@
     const signal = collectionSignal(item);
     const description = `${signal.label}. ${signal.reason}${interactive ? ' View card details.' : ''}`;
     const attributes = `class="market-call collection-signal${interactive ? ' collection-card-signal' : ''}" data-call="${esc(signal.call)}" data-collection-signal="${esc(item.id)}" title="${esc(signal.reason)}" aria-label="${esc(description)}"`;
-    return interactive ? `<button type="button" ${attributes} data-key="${esc(item.key)}" data-printing="${esc(holdingPrinting(item))}">${esc(signal.label)}</button>`
-      : `<span ${attributes} role="img">${esc(signal.label)}</span>`;
+    const context = `<span class="collection-price-context" data-collection-context="${esc(item.id)}">${marketContextMarkup(signal.analysis)}</span>`;
+    return (interactive ? `<button type="button" ${attributes} data-key="${esc(item.key)}" data-printing="${esc(holdingPrinting(item))}">${esc(signal.label)}</button>`
+      : `<span ${attributes} role="img">${esc(signal.label)}</span>`) + context;
   }
 
   function isSellNow(item) {
@@ -2642,6 +2661,10 @@
       badge.textContent = signal.label;
       badge.title = signal.reason;
       badge.setAttribute('aria-label', `${signal.label}. ${signal.reason}${badge.tagName === 'BUTTON' ? ' View card details.' : ''}`);
+    });
+    $$('[data-collection-context]', $('#view-collection')).forEach(host => {
+      const item = byId.get(host.dataset.collectionContext);
+      host.innerHTML = item ? marketContextMarkup(collectionSignal(item).analysis) : '';
     });
   }
 
@@ -3626,6 +3649,7 @@
         <strong class="market-call" data-call="${esc(call.call)}">${esc(signalLabels[call.call])}</strong>
       </div>
       <p class="small">${esc(call.reason)}</p>
+      ${marketContextMarkup(call)}
       ${call.evidence === 'limited' ? '<p class="small muted">Limited evidence · Keep the card or wait for a better entry.</p>' : ''}
       ${date ? `<p class="small muted">TCGplayer price history · ${esc(date)}${last[0] < today - 3 ? ' · Stale quote' : ''}</p>` : ''}
       ${call.market ? `
@@ -3633,6 +3657,9 @@
           <div><dt>Analyzed Market Price</dt><dd>${money(call.market)}</dd></div>
           <div><dt>Analyzed lowest listing</dt><dd>${call.low > 0 ? money(call.low) : 'Unavailable'}</dd></div>
           <div><dt>${call.horizon}-day momentum</dt><dd>${pct(call.momentum)}</dd></div>
+          ${call.priceContext?.median > 0 ? `
+          <div><dt>Prior 30-day median</dt><dd>${money(call.priceContext.median)}</dd></div>
+          <div><dt>15% / 20% above median</dt><dd>${money(call.priceContext.price15)} / ${money(call.priceContext.price20)}</dd></div>` : ''}
           ${call.earlyExit?.ready ? `
           <div><dt>Recent high reference (7-day median)</dt><dd>${money(call.earlyExit.reference)}</dd></div>
           <div><dt>Market Price vs. reference</dt><dd>${pct(-call.earlyExit.drop)}</dd></div>
@@ -3663,7 +3690,7 @@
           <p>Estimated net <strong data-net aria-live="polite"></strong></p>
           <p class="muted">One US Marketplace Level 1–4 sale with seller-paid shipping, before buyer tax. <a href="https://help.tcgplayer.com/hc/en-us/articles/201357836-TCGplayer-Fees" target="_blank" rel="noopener noreferrer">TCGplayer fee schedule</a></p>
         </details>` : ''}
-      <p class="small muted">Buy, Sell, and Hold use Market Price history. They do not use acquisition cost, vendor offers, or online selling fees, and do not guarantee a future price. Sales volume, condition-specific quotes, and time to sell are unavailable. <a href="MARKET-BACKTEST.md" target="_blank" rel="noopener noreferrer">Earlier research</a> used different rules and does not validate every current signal.</p>`;
+      <p class="small muted">The 30-day median uses at least 24 quotes from the 30 calendar days before the latest quote, excluding that latest date. Recent high means the highest rolling seven-day median in the recent reference window. Milestones describe Market Price relative to that median and do not automatically change the verdict. Buy, Sell, and Hold use Market Price history and do not guarantee a future price. Sales volume, condition-specific quotes, and time to sell are unavailable. <a href="MARKET-BACKTEST.md" target="_blank" rel="noopener noreferrer">Earlier research</a> used different rules and does not validate every current signal.</p>`;
     if (!last) return;
     const sale = host.querySelector('[data-sale]');
     const shipping = host.querySelector('[data-shipping]');

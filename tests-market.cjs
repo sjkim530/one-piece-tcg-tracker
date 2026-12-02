@@ -181,6 +181,7 @@ test('recent Sell takes priority over a simultaneously qualified original Buy an
 test('recent-only and full-history Sell details render their evidence without undefined ranges or forced fee calculator', () => {
   const source = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
   const renderer = source.slice(source.indexOf('  function renderCardMarket('), source.indexOf('  let catalogFeedbackTimer;'));
+  const markup = source.slice(source.indexOf('  function marketContextMarkup('), source.indexOf('  function scannerExplanation('));
   for (const points of [earlySeries(), sellSeries(100)]) {
     const controls = { valueAsNumber: 1, textContent: '', addEventListener() {} };
     const host = { innerHTML: '', querySelector: () => controls };
@@ -190,7 +191,7 @@ test('recent-only and full-history Sell details render their evidence without un
       OQ_HISTORY: { dateLabel: day => new Date(day * 86400000).toISOString().slice(0, 10) },
       signalLabels: { 'Sell Now': 'Sell' }, esc: value => String(value ?? '')
     });
-    vm.runInContext(renderer + '\nthis.render=renderCardMarket;', context);
+    vm.runInContext(markup + renderer + '\nthis.render=renderCardMarket;', context);
     context.render({ printing: 'Foil', points });
     assert.doesNotMatch(host.innerHTML, /NaN|undefined/);
     assert.match(host.innerHTML, /data-call="Sell Now">Sell</);
@@ -202,6 +203,43 @@ test('recent-only and full-history Sell details render their evidence without un
       assert.doesNotMatch(host.innerHTML, /Typical one-year range/);
     }
   }
+});
+
+test('price context uses at least 24 distinct prior calendar quotes and excludes the latest date and future', () => {
+  const prior = Array.from({ length: 30 }, (_, i) => [today - 30 + i, 10000, null]);
+  const points = [[today - 31, 999999, null], ...prior, [today, 20000, null], [today + 1, 999999, null]];
+  const context = market.priceContext(points, today, 20000);
+  assert.equal(context.median, 10000); assert.equal(context.gain, 1); assert.equal(context.priorQuotes, 30);
+  assert.deepEqual(context, market.priceContext(points.slice(0, -1), today, 20000));
+  assert.equal(market.priceContext(prior.slice(-24), today, 11500).median, 10000);
+  const lacking = market.priceContext([...prior.slice(-23), prior.at(-1), [today, 10000]], today, 11500);
+  assert.equal(lacking.priorQuotes, 23); assert.equal(lacking.median, null); assert.equal(lacking.gain, null);
+  assert.equal(lacking.price15, null); assert.equal(lacking.nextPrice, null);
+  assert.equal(market.priceContext(points, today, 0), null);
+});
+
+test('15% and 20% milestones use exact cent targets and stop inventing targets after 20%', () => {
+  const points = Array.from({ length: 30 }, (_, i) => [today - 30 + i, 10000]);
+  for (const [price, milestone, next] of [[11499, 0, 11500], [11500, 15, 12000], [11999, 15, 12000], [12000, 20, null]]) {
+    const context = market.priceContext(points, today, price);
+    assert.equal(context.milestone, milestone); assert.equal(context.nextPrice, next);
+    assert.equal(context.price15, 11500); assert.equal(context.price20, 12000);
+  }
+  const fractional = points.map(point => [point[0], 10001]);
+  const context = market.priceContext(fractional, today, 11501);
+  assert.equal(context.price15, 11502); assert.equal(context.milestone, 0);
+});
+
+test('rising Hold can pass 20% while median gain and recent-high change remain independent signed references', () => {
+  const rising = Array.from({ length: 36 }, (_, i) => [today - 35 + i, i >= 29 ? 12500 : 10000, null]);
+  const result = market.analyze(rising, today, 'SR');
+  assert.equal(result.call, 'Hold'); assert.equal(result.priceContext.milestone, 20);
+  assert.equal(result.priceContext.nextPrice, null); assert.equal(result.priceContext.gain, .25);
+  const mixed = Array.from({ length: 201 }, (_, i) => [today - 200 + i, i >= 194 ? 11820 : i >= 187 ? 12260 : 10000, null]);
+  const decline = market.analyze(mixed, today, 'SR');
+  assert.ok(decline.priceContext.gain > 0); assert.ok(decline.priceContext.recentHighChange < 0);
+  assert.equal(decline.priceContext.recentHigh, decline.earlyExit.reference);
+  assert.equal(market.analyze(mixed, today + 4, 'SR').priceContext, undefined);
 });
 
 function fixture() {
