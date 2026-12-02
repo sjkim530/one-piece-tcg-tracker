@@ -14,9 +14,9 @@ function sellSeries(price = 100) {
     day >= 194 ? price : day >= 167 && day <= 173 ? Math.round(price * 1.8)
       : Math.max(1, Math.round(price * (.4 + day % 40 / 100))), price]);
 }
-function buySeries(price = 1000) {
+function buySeries(price = 1000, weakening = false) {
   return Array.from({ length: 201 }, (_, day) => [today - 200 + day,
-    day >= 194 ? price : day >= 167 && day <= 173 ? Math.round(price * .8)
+    day >= 194 ? price : !weakening && day >= 187 ? Math.round(price * .9) : day >= 167 && day <= 173 ? Math.round(price * .8)
       : Math.round(price * (1.4 + day % 40 / 100)), Math.round(price * .9)]);
 }
 function engine() {
@@ -68,7 +68,7 @@ test('printed rarity uses canonical SP/TR overrides while starred C/UC/R keep ba
 });
 
 test('sub-$10 Buy uses the same rarity policy as Sell, including the exact R $1 boundary', () => {
-  assert.equal(market.strategy, 'rarity-trades-v1');
+  assert.equal(market.strategy, 'direct-sell-v1');
   assert.equal(market.analyze(buySeries(99), today, 'R').call, 'Hold');
   assert.equal(market.analyze(buySeries(100), today, 'R').call, 'Buy Now');
   for (const rarity of ['SR', 'SEC', 'SP', 'TR', 'L', 'PR', 'DON']) {
@@ -115,14 +115,103 @@ test('freshness, history, falling momentum, upper percentile and 90–125% listi
   assert.notEqual(market.analyze(rising, today, 'SR').call, 'Sell Now');
 });
 
+function earlySeries(price = 9700, length = 36) {
+  return Array.from({ length }, (_, i) => [today - length + 1 + i, i >= length - 4 ? price : 10000, null]);
+}
+
+test('recent Sell confirms on one snapshot at exactly 3% with 35 elapsed days and no listing', () => {
+  const points = earlySeries();
+  const result = market.analyze(points, today, 'SR');
+  assert.equal(result.call, 'Sell Now'); assert.equal(result.evidence, 'recent');
+  assert.equal(result.sellPath, 'recent-decline'); assert.equal(result.earlyExit.confirmed, true);
+  assert.equal(result.earlyExit.requiredConfirmations, 1); assert.equal(result.earlyExit.reference, 10000);
+  assert.equal(result.earlyExit.currentMedian, 9700); assert.equal(result.earlyExit.priorMedian, 10000);
+  assert.equal(result.earlyExit.elapsedDays, 35); assert.equal(result.low, null);
+  assert.equal(market.analyze(earlySeries(9701), today, 'SR').call, 'Hold');
+  assert.equal(market.analyze(earlySeries(9700, 35), today, 'SR').call, 'Hold');
+  assert.equal(market.analyze(points, today + 3, 'SR').call, 'Sell Now');
+  assert.equal(market.analyze(points, today + 4, 'SR').call, 'Insufficient data');
+  assert.equal(market.analyze(points, today - 1, 'SR').call, 'Insufficient data');
+  const next = [...points, [today + 1, 9700, null]];
+  assert.equal(market.analyze(next, today + 1, 'SR').earlyExit.confirmed, true);
+});
+
+test('recent Sell uses calendar windows, quote coverage and valid weekly medians', () => {
+  const points = earlySeries();
+  const gap = points.filter((_, i) => i < 10 || i > 15);
+  assert.equal(market.analyze(gap, today, 'SR').earlyExit.quotes30, 24);
+  assert.equal(market.analyze(gap, today, 'SR').call, 'Sell Now');
+  assert.notEqual(market.analyze(gap.filter((_, i) => i !== 10), today, 'SR').call, 'Sell Now');
+  for (const indexes of [[29, 30, 31, 32], [22, 23, 24, 25]]) {
+    const missingWeek = points.filter((_, i) => !indexes.includes(i));
+    assert.notEqual(market.analyze(missingWeek, today, 'SR').call, 'Sell Now');
+  }
+  const outlier = points.map((point, i) => [point[0], i === 35 ? 9700 : 10000, null]);
+  assert.equal(market.analyze(outlier, today, 'SR').call, 'Hold');
+  const rawSpike = earlySeries(9800).map((point, i) => [point[0], i === 15 ? 20000 : point[1], null]);
+  assert.equal(market.analyze(rawSpike, today, 'SR').call, 'Hold');
+});
+
+test('recent Sell is causal, ignores expired references and has its own $1 floor without changing old Sell', () => {
+  const points = earlySeries();
+  const extended = [...points, [today + 1, 20000, null]];
+  assert.deepEqual(market.recentExit(extended, today, market.eligibility(9700, 'SR')),
+    market.recentExit(points, today, market.eligibility(9700, 'SR')));
+  const expired = Array.from({ length: 101 }, (_, i) => [today - 100 + i, i < 40 ? 20000 : i > 96 ? 9700 : 10000, null]);
+  assert.equal(market.analyze(expired, today, 'SR').earlyExit.reference, 10000);
+  const cheap = points.map(point => [point[0], point[1] === 9700 ? 99 : 110, null]);
+  assert.notEqual(market.analyze(cheap, today, 'SR').call, 'Sell Now');
+  const dollar = cheap.map(point => [point[0], point[1] === 99 ? 100 : 110, null]);
+  assert.equal(market.analyze(dollar, today, 'R').call, 'Sell Now');
+  for (const rarity of ['C', 'UC', '?', undefined]) assert.notEqual(market.analyze(points, today, rarity).call, 'Sell Now');
+  assert.equal(market.analyze(sellSeries(20), today, 'SR').sellPath, 'percentile');
+});
+
+test('recent Sell takes priority over a simultaneously qualified original Buy and bypasses distinct percentile thresholds', () => {
+  const overlapping = market.analyze(buySeries(1000, true), today, 'SR');
+  assert.equal(overlapping.buy.eligible && overlapping.buy.priceMet && overlapping.buy.trendMet && overlapping.buy.listingMet, true);
+  assert.equal(overlapping.call, 'Sell Now'); assert.equal(overlapping.earlyExit.confirmed, true);
+  const flat = Array.from({ length: 201 }, (_, i) => [today - 200 + i, i >= 197 ? 9700 : 10000, 9700]);
+  const result = market.analyze(flat, today, 'SR');
+  assert.equal(result.buy.price, result.sell.price); assert.equal(result.call, 'Sell Now');
+  assert.equal(result.sell.eligible, false); assert.equal(result.sellEligible, true);
+  assert.doesNotMatch(result.sellReason, /need distinct/);
+});
+
+test('recent-only and full-history Sell details render their evidence without undefined ranges or forced fee calculator', () => {
+  const source = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
+  const renderer = source.slice(source.indexOf('  function renderCardMarket('), source.indexOf('  let catalogFeedbackTimer;'));
+  for (const points of [earlySeries(), sellSeries(100)]) {
+    const controls = { valueAsNumber: 1, textContent: '', addEventListener() {} };
+    const host = { innerHTML: '', querySelector: () => controls };
+    const context = vm.createContext({ $: () => host, Date: { now: () => today * 86400000 },
+      S: { byKey: { card: { rarity: 'SR' } } }, catalogCardKey: 'card', OQ_MARKET: market,
+      E: { rarityBadge: card => ({ text: card.rarity }), money: value => '$' + value.toFixed(2), pct: value => (value * 100).toFixed(2) + '%' },
+      OQ_HISTORY: { dateLabel: day => new Date(day * 86400000).toISOString().slice(0, 10) },
+      signalLabels: { 'Sell Now': 'Sell' }, esc: value => String(value ?? '')
+    });
+    vm.runInContext(renderer + '\nthis.render=renderCardMarket;', context);
+    context.render({ printing: 'Foil', points });
+    assert.doesNotMatch(host.innerHTML, /NaN|undefined/);
+    assert.match(host.innerHTML, /data-call="Sell Now">Sell</);
+    assert.match(host.innerHTML, /Online sale proceeds \(optional\)/);
+    assert.doesNotMatch(host.innerHTML, /<details[^>]*\bopen\b/);
+    if (points.length === 36) {
+      assert.match(host.innerHTML, /Recent high reference/); assert.match(host.innerHTML, /\$100\.00/);
+      assert.match(host.innerHTML, /Latest \/ previous 7-day median/); assert.match(host.innerHTML, /\$97\.00 \/ \$100\.00/);
+      assert.doesNotMatch(host.innerHTML, /Typical one-year range/);
+    }
+  }
+});
+
 function fixture() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'optcg-market-'));
   for (const file of ['market-analysis.js', 'build-market-summary.cjs', 'track-market-signals.cjs']) fs.copyFileSync(path.join(__dirname, file), path.join(dir, file));
   const archive = path.join(dir, 'price-history'); fs.mkdirSync(archive);
-  const cards = { '1': { rarity: 'R' }, '2': { rarity: 'SR' }, '3': { rarity: 'C' }, '5': { rarity: 'R' }, '6': { rarity: 'SR' } };
-  const series = { '1:Foil': sellSeries(100), '2:Foil': sellSeries(20), '3:Foil': sellSeries(50000), '4:Foil': sellSeries(100), '5:Foil': sellSeries(100).slice(-18), '6:Foil': buySeries(20) };
+  const cards = { '1': { rarity: 'R' }, '2': { rarity: 'SR' }, '3': { rarity: 'C' }, '5': { rarity: 'R' }, '6': { rarity: 'SR' }, '7': { rarity: 'SR' } };
+  const series = { '1:Foil': sellSeries(100), '2:Foil': sellSeries(20), '3:Foil': sellSeries(50000), '4:Foil': sellSeries(100), '5:Foil': sellSeries(100).slice(-18), '6:Foil': buySeries(20), '7:Foil': earlySeries() };
   fs.writeFileSync(path.join(archive, 'status.json'), JSON.stringify({ sourceUpdatedAt: stamp }));
-  fs.writeFileSync(path.join(archive, 'singles.json'), JSON.stringify({ sourceUpdatedAt: stamp, products: { 1: 'Character', 2: 'Character', 3: 'Character', 4: 'Character', 6: 'Character' } }));
+  fs.writeFileSync(path.join(archive, 'singles.json'), JSON.stringify({ sourceUpdatedAt: stamp, products: { 1: 'Character', 2: 'Character', 3: 'Character', 4: 'Character', 6: 'Character', 7: 'Character' } }));
   fs.writeFileSync(path.join(dir, 'card-metadata.json'), JSON.stringify({ version: 1, sourceUpdatedAt: stamp, cards }));
   for (let bucket = 0; bucket < 256; bucket++) fs.writeFileSync(path.join(archive, bucket + '.json'), JSON.stringify(bucket ? {} : Object.fromEntries(
     Object.entries(series).map(([key, points]) => [key, points.slice().reverse().flat()]))));
@@ -146,6 +235,7 @@ test('precomputed summary equals live analysis with identical canonical rarity a
     assert.equal(summary.rows['5:Foil'].analysis.evidence, 'limited');
     assert.equal(summary.rows['5:Foil'].analysis.rarity, 'R');
     assert.equal(summary.rows['6:Foil'].analysis.call, 'Buy Now');
+    assert.equal(summary.rows['7:Foil'].analysis.sellPath, 'recent-decline');
   } finally { f.clean(); }
 });
 
@@ -156,10 +246,10 @@ test('new tracker flags follow rarity policy and old same-day snapshots stay byt
     const file = path.join(f.dir, 'signal-ledger', today + '.json');
     const snapshot = JSON.parse(fs.readFileSync(file));
     assert.equal(snapshot.strategy, market.strategy);
-    assert.deepEqual(snapshot.calls.map(row => row.key).sort(), ['1:Foil', '2:Foil', '6:Foil']);
+    assert.deepEqual(snapshot.calls.map(row => row.key).sort(), ['1:Foil', '2:Foil', '6:Foil', '7:Foil']);
     const report = JSON.parse(fs.readFileSync(path.join(f.dir, 'signal-performance.json')));
     assert.equal(report.version, 2); assert.equal(report.strategy, market.strategy); assert.equal(report.trackedDays, 1);
-    for (const strategy of [undefined, 'rarity-sell-v1']) {
+    for (const strategy of [undefined, 'rarity-sell-v1', 'rarity-trades-v1']) {
       const old = JSON.stringify({ version: 1, strategy, day: today, calls: [{ key: '3:Foil', call: 'Sell Now' }], peers: {} });
       fs.writeFileSync(file, old); f.run('track-market-signals.cjs');
       assert.equal(fs.readFileSync(file, 'utf8'), old);

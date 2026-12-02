@@ -6,7 +6,7 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '3.10.1';
+  const APP_VERSION = '3.11.0';
 
   const $  = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
@@ -1696,8 +1696,8 @@
 
   const scannerPage = 48;
   const signalLabels = {
-    'Buy Now': 'Buy candidate',
-    'Sell Now': 'Review for sale',
+    'Buy Now': 'Buy',
+    'Sell Now': 'Sell',
     Hold: 'Hold',
     'Insufficient data': 'No clear signal'
   };
@@ -1773,12 +1773,12 @@
       if (report.version !== 2 || report.strategy !== OQ_MARKET.strategy || !Array.isArray(report.results)) throw new Error('Unknown report format');
       if (scannerRun !== run) return;
       if (!report.trackedDays) {
-        host.textContent = 'Forward tracking for the current rarity-based Buy and Sell rules starts with the next daily snapshot. Earlier flags used a $10 minimum for both directions or for Buy only, and are excluded.';
+        host.textContent = 'Forward tracking for the current direct Sell rule starts with the next daily snapshot. Earlier strategies used different price eligibility or only the original percentile Sell rule, and are excluded.';
         return;
       }
       const pct = value => value == null ? '—' : E.pct(value, 1);
       const stamp = Math.floor(Date.parse(report.sourceUpdatedAt) / 86400000);
-      host.innerHTML = `<p>Current rarity-based Buy and Sell rules · Tracking since ${esc(OQ_HISTORY.dateLabel(report.start))} ·
+      host.innerHTML = `<p>Current direct Sell strategy · Tracking since ${esc(OQ_HISTORY.dateLabel(report.start))} ·
         ${Number(report.trackedDays)} of ${stamp - Number(report.start) + 1} UTC dates recorded ·
         Report through ${esc(OQ_HISTORY.dateLabel(stamp))}.
         ${Number(report.legacyDays) || 0} earlier-rule dates excluded.</p>` +
@@ -1788,7 +1788,7 @@
           <p>${Number(row.hits)} of ${Number(row.measured)} moved in the flagged direction across
             ${Number(row.printings)} printings and ${Number(row.signalDays)} dates. Median market move ${pct(row.medianMove)}.</p>
           <p>${row.matched ? `${pct(row.matchedHits / row.matched)} vs. ${pct(row.baseline)} for matched peers (${Number(row.matched)} comparisons).` : 'No matched comparison yet.'}
-            ${row.netCount ? `Median modeled ${row.call === 'Buy Now' ? 'resale return' : 'change in net proceeds from waiting'} ${pct(row.medianNet)} (${Number(row.netCount)} observations).` : ''}</p>
+            </p>
         </div>`).join('');
     } catch {
       if (scannerRun === run) host.textContent = 'The current-rule forward report is unavailable. The daily price job publishes it separately from results under earlier rules.';
@@ -1799,15 +1799,16 @@
     const exclusions = analysis.evidence === 'full' ? [!analysis.buyEligible && analysis.buyReason, !analysis.sellEligible && analysis.sellReason]
       .filter(reason => reason && !analysis.reason.includes(reason)) : [];
     const note = `<span class="small muted">${analysis.evidence === 'limited' ? '<strong>Limited evidence.</strong> ' : ''}${esc(analysis.reason)}</span>` +
-      exclusions.map(reason => `<span class="small muted">${esc(reason)}</span>`).join('');
+      exclusions.map(reason => `<span class="small muted">${esc(reason)}</span>`).join('') +
+      (analysis.call === 'Hold' && analysis.earlyExit?.eligible ? '<span class="small muted">For eligible printed rarities, Sell can also qualify at $1+ after a 3% drop from the recent seven-day-median reference with a weakening weekly trend and enough recent history. It does not need a lowest listing.</span>' : '');
     if (!analysis.eligible || analysis.call !== 'Hold') return note;
     const money = cents => E.money(cents / 100, 2);
     const listRange = rule => `${money(rule.minListing)}–${money(rule.maxListing)} at this Market Price`;
     const directions = [
       { name: signalLabels['Buy Now'], rule: analysis.buy, limit: 'or less', trend: '+5% or higher' },
-      { name: signalLabels['Sell Now'], rule: analysis.sell, limit: 'or more', trend: '−5% or lower' }
+      { name: 'Original Sell path', rule: analysis.sell, limit: 'or more', trend: '−5% or lower' }
     ];
-    const nearest = directions.find(({ rule }) => rule.eligible && [rule.priceMet, rule.trendMet, rule.listingMet].filter(Boolean).length === 2);
+    const nearest = directions.find(({ rule }) => rule?.eligible && [rule.priceMet, rule.trendMet, rule.listingMet].filter(Boolean).length === 2);
     if (!nearest) return note;
     const { name, rule, limit, trend } = nearest;
     const needs = [];
@@ -2626,7 +2627,7 @@
     const button = $('#col-sell');
     const selling = items.filter(isSellNow);
     const count = new Set(selling.map(item => holdingKey(item.key, holdingPrinting(item)))).size;
-    button.textContent = collectionHistoryRun?.signals ? `Review for sale (${count})` : signalLabels['Sell Now'];
+    button.textContent = collectionHistoryRun?.signals ? `Sell (${count})` : signalLabels['Sell Now'];
     button.disabled = !collectionHistoryRun?.signals || !items.length;
     $('#col-signal-status').textContent = items.length
       ? collectionHistoryRun?.partial ? 'Some signals are unavailable.' :
@@ -3625,13 +3626,18 @@
         <strong class="market-call" data-call="${esc(call.call)}">${esc(signalLabels[call.call])}</strong>
       </div>
       <p class="small">${esc(call.reason)}</p>
-      ${call.evidence === 'limited' ? '<p class="small muted">Limited evidence · Recent price history supports a Hold review.</p>' : ''}
+      ${call.evidence === 'limited' ? '<p class="small muted">Limited evidence · Keep the card or wait for a better entry.</p>' : ''}
       ${date ? `<p class="small muted">TCGplayer price history · ${esc(date)}${last[0] < today - 3 ? ' · Stale quote' : ''}</p>` : ''}
       ${call.market ? `
         <dl class="market-evidence">
           <div><dt>Analyzed Market Price</dt><dd>${money(call.market)}</dd></div>
           <div><dt>Analyzed lowest listing</dt><dd>${call.low > 0 ? money(call.low) : 'Unavailable'}</dd></div>
           <div><dt>${call.horizon}-day momentum</dt><dd>${pct(call.momentum)}</dd></div>
+          ${call.earlyExit?.ready ? `
+          <div><dt>Recent high reference (7-day median)</dt><dd>${money(call.earlyExit.reference)}</dd></div>
+          <div><dt>Market Price vs. reference</dt><dd>${pct(-call.earlyExit.drop)}</dd></div>
+          <div><dt>Latest / previous 7-day median</dt><dd>${money(call.earlyExit.currentMedian)} / ${money(call.earlyExit.priorMedian)}</dd></div>
+          <div><dt>Weekly median change</dt><dd>${pct(call.earlyExit.weekMomentum)}</dd></div>` : ''}
           ${call.low > 0 ? `<div><dt>Lowest listing vs. market</dt><dd>${pct(call.low / call.market - 1)}</dd></div>` : ''}
           ${call.evidence === 'full' ? `
           <div><dt>Typical 90-day range</dt><dd>${range(call.recentRange)}</dd></div>
@@ -3641,12 +3647,15 @@
         <details class="small market-rules">
           <summary>What would change the call?</summary>
           <p><strong>Buy:</strong> ${esc(call.buyReason)} ${call.buyEligible ? `Buy at a Market Price of ${money(call.buy.price)} or less with momentum of +5% or higher. The qualifying listing range is ${range([call.buy.minListing, call.buy.maxListing])} at the latest Market Price.` : ''}</p>
-          <p><strong>Sell:</strong> ${esc(call.sellReason)} ${call.sellEligible ? `Review at a Market Price of ${money(call.sell.price)} or more with momentum of −5% or lower. The qualifying listing range is ${range([call.sell.minListing, call.sell.maxListing])} at the latest Market Price.` : ''}</p>
-          <p class="muted">Buy candidates and sale reviews use the same eligibility: C and UC are excluded; R requires $1 or more; other known printed rarities qualify at any positive price. Alternate-art stars do not change C, UC, or R eligibility. Both directions still require distinct thresholds and the existing history, trend, and listing checks. The ranges show the 10th–90th percentiles of observed prices. Momentum compares two seven-day medians about a month apart. Sale volume and time to sell are unavailable.</p>
+          <p><strong>Original Sell path:</strong> ${esc(call.originalSellReason)} ${call.sell?.eligible ? `Sell at a Market Price of ${money(call.sell.price)} or more with momentum of −5% or lower. The qualifying listing range is ${range([call.sell.minListing, call.sell.maxListing])} at the latest Market Price.` : ''}</p>
+          <p class="muted">Original Buy and Sell eligibility excludes C and UC; R requires $1 or more; other known printed rarities qualify at any positive price. Alternate-art stars do not change C, UC, or R eligibility. These percentile paths require distinct thresholds and their history, trend, and listing checks. The ranges show the 10th–90th percentiles of observed prices; momentum compares seven-day medians about a month apart.</p>
         </details>` : ''}
+      ${call.earlyExit ? `<details class="small market-rules"><summary>Recent-decline Sell rule</summary>
+        <p>Sell also qualifies when Market Price is at least $1 and 3% or more below the highest rolling seven-day median over the last 30 calendar dates, and the latest seven-day median is below the previous week’s median. It needs 35 elapsed history days, at least 24 quotes in the last 30 days, and at least four quotes in each usable seven-day window. One qualifying snapshot confirms the signal; it remains Sell while the conditions hold.</p>
+        <p>This path uses the same printed-rarity restrictions, needs a quote from the last four UTC dates, and does not use listings, acquisition cost, vendor offers, or fees. It takes priority over Buy when both qualify. ${call.earlyExit.ready ? '' : 'This finish does not yet have enough recent history for this path.'}</p></details>` : ''}
       ${last ? `
-        <details class="small market-rules"${call.call === 'Sell Now' ? ' open' : ''}>
-          <summary>Estimate sale proceeds</summary>
+        <details class="small market-rules">
+          <summary>Online sale proceeds (optional)</summary>
           <div class="market-evidence">
             <label class="fld"><span>Sale price ($)</span><input data-sale type="number" min="0.01" step="0.01" value="${(last[1] / 100).toFixed(2)}"></label>
             <label class="fld"><span>Your shipping cost ($)</span><input data-shipping type="number" min="0" step="0.01" value="${(OQ_MARKET.defaultShipping / 100).toFixed(2)}"></label>
@@ -3654,7 +3663,7 @@
           <p>Estimated net <strong data-net aria-live="polite"></strong></p>
           <p class="muted">One US Marketplace Level 1–4 sale with seller-paid shipping, before buyer tax. <a href="https://help.tcgplayer.com/hc/en-us/articles/201357836-TCGplayer-Fees" target="_blank" rel="noopener noreferrer">TCGplayer fee schedule</a></p>
         </details>` : ''}
-      <p class="small muted">Experimental flags use TCGplayer price snapshots. Buy and Sell are timing flags; estimate fees and shipping separately. Sales volume, condition-specific quotes, and time to sell are unavailable. <a href="MARKET-BACKTEST.md" target="_blank" rel="noopener noreferrer">Earlier-rule backtest</a> used a $10 minimum for both directions. Later sale-only rarity flags also kept Buy at $10. Neither validates the current rarity-based Buy and Sell rules.</p>`;
+      <p class="small muted">Buy, Sell, and Hold use Market Price history. They do not use acquisition cost, vendor offers, or online selling fees, and do not guarantee a future price. Sales volume, condition-specific quotes, and time to sell are unavailable. <a href="MARKET-BACKTEST.md" target="_blank" rel="noopener noreferrer">Earlier research</a> used different rules and does not validate every current signal.</p>`;
     if (!last) return;
     const sale = host.querySelector('[data-sale]');
     const shipping = host.querySelector('[data-shipping]');

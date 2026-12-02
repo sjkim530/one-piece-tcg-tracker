@@ -3,8 +3,9 @@ const OQ_MARKET = (() => {
   'use strict';
 
   const defaultShipping = 500;
-  const summaryVersion = 3;
-  const strategy = 'rarity-trades-v1';
+  const summaryVersion = 4;
+  const strategy = 'direct-sell-v1';
+  const earlyExitConfirmations = 1;
   const tradeRarities = new Set(['R', 'SR', 'SEC', 'SP', 'TR', 'L', 'PR', 'DON']);
 
   function eligibility(market, effectiveRarity) {
@@ -12,18 +13,18 @@ const OQ_MARKET = (() => {
     const positive = Number.isFinite(market) && market > 0;
     const sellEligible = positive && tradeRarities.has(rarity) && (rarity !== 'R' || market >= 100);
     const buyEligible = sellEligible;
-    const buyReason = !positive ? 'Buy candidates require a positive Market Price.'
-      : rarity === 'C' || rarity === 'UC' ? 'Common and Uncommon cards are excluded from buy candidates, including alternate art.'
-      : !tradeRarities.has(rarity) ? 'Buy candidates need a known printed rarity.'
-      : rarity === 'R' && market < 100 ? 'Rare cards need Market Price of at least $1 for a buy candidate.'
-      : rarity === 'R' ? 'Rare meets the $1 buy-candidate minimum.'
-      : 'This printed rarity qualifies for a buy candidate at any positive Market Price.';
-    const sellReason = !positive ? 'Sale reviews require a positive Market Price.'
-      : rarity === 'C' || rarity === 'UC' ? 'Common and Uncommon cards are excluded from sale reviews, including alternate art.'
-      : !tradeRarities.has(rarity) ? 'Sale reviews need a known printed rarity.'
-      : rarity === 'R' && market < 100 ? 'Rare cards need Market Price of at least $1 for a sale review.'
-      : rarity === 'R' ? 'Rare meets the $1 sale-review minimum.'
-      : 'This printed rarity qualifies for a sale review at any positive Market Price.';
+    const buyReason = !positive ? 'Buy recommendations require a positive Market Price.'
+      : rarity === 'C' || rarity === 'UC' ? 'Common and Uncommon cards are excluded from Buy, including alternate art.'
+      : !tradeRarities.has(rarity) ? 'Buy needs a known printed rarity.'
+      : rarity === 'R' && market < 100 ? 'Rare cards need Market Price of at least $1 for Buy.'
+      : rarity === 'R' ? 'Rare meets the $1 Buy minimum.'
+      : 'This printed rarity qualifies for Buy at any positive Market Price.';
+    const sellReason = !positive ? 'Sell recommendations require a positive Market Price.'
+      : rarity === 'C' || rarity === 'UC' ? 'Common and Uncommon cards are excluded from Sell, including alternate art.'
+      : !tradeRarities.has(rarity) ? 'Sell needs a known printed rarity.'
+      : rarity === 'R' && market < 100 ? 'Rare cards need Market Price of at least $1 for Sell.'
+      : rarity === 'R' ? 'Rare meets the $1 Sell minimum.'
+      : 'This printed rarity qualifies for the original Sell path at any positive Market Price.';
     return { rarity, buyEligible, sellEligible, buyReason, sellReason };
   }
 
@@ -32,6 +33,49 @@ const OQ_MARKET = (() => {
     const index = (sorted.length - 1) * fraction;
     const lower = Math.floor(index);
     return sorted[lower] + (sorted[Math.ceil(index)] - sorted[lower]) * (index - lower);
+  }
+
+  function recentExit(points, day, policy) {
+    const prices = new Map();
+    let first = Infinity;
+    for (const [date, price] of points) {
+      if (!Number.isInteger(date) || date > day || !Number.isFinite(price) || price <= 0) continue;
+      first = Math.min(first, date); prices.set(date, price);
+    }
+    const medianAt = end => {
+      const values = [];
+      for (let date = end - 6; date <= end; date++) if (prices.has(date)) values.push(prices.get(date));
+      return values.length >= 4 ? percentile(values, .5) : null;
+    };
+    const at = end => {
+      const market = prices.get(end), currentMedian = medianAt(end), priorMedian = medianAt(end - 7);
+      const quotes30 = [...prices.keys()].filter(date => date >= end - 29 && date <= end).length;
+      let reference = null, referenceDay = null;
+      for (let endpoint = end - 29; endpoint <= end; endpoint++) {
+        const median = medianAt(endpoint);
+        if (median != null && (reference == null || median > reference)) { reference = median; referenceDay = endpoint; }
+      }
+      const ready = end - first >= 35 && quotes30 >= 24 && currentMedian != null && priorMedian != null && reference != null;
+      const drop = reference > 0 && market > 0 ? 1 - market / reference : null;
+      const weekMomentum = priorMedian > 0 && currentMedian != null ? currentMedian / priorMedian - 1 : null;
+      return { ready, market, currentMedian, priorMedian, quotes30, reference, referenceDay, drop, weekMomentum,
+        elapsedDays: Number.isFinite(first) ? end - first : 0,
+        matched: ready && market >= 100 && market <= reference * .97 + 1e-9 && currentMedian < priorMedian };
+    };
+    const latest = at(day);
+    let confirmations = 0;
+    for (let endpoint = day; endpoint > day - earlyExitConfirmations; endpoint--) {
+      if (!(endpoint === day ? latest : at(endpoint)).matched) break;
+      confirmations++;
+    }
+    return { ...latest, eligible: policy.sellEligible && latest.market >= 100, threshold: .03,
+      confirmations, requiredConfirmations: earlyExitConfirmations,
+      confirmed: policy.sellEligible && latest.matched && confirmations >= earlyExitConfirmations,
+      triggered: policy.sellEligible && latest.matched && confirmations >= earlyExitConfirmations };
+  }
+
+  function recentExitReason(exit) {
+    return `Sell: the market is weakening. Market Price is ${(exit.drop * 100).toFixed(1)}% below its highest seven-day median in the last 30 days, and the latest seven-day median is below the previous week’s median.`;
   }
 
   function ebaySoldSearch(card, printing) {
@@ -90,6 +134,7 @@ const OQ_MARKET = (() => {
     const [day, market, low] = last;
     if (!(Number.isFinite(market) && market > 0)) return insufficient('Wait for a positive Market Price.');
     const policy = eligibility(market, effectiveRarity);
+    const earlyExit = recentExit(points, day, policy);
 
     const history = [];
     const quarter = [];
@@ -114,6 +159,9 @@ const OQ_MARKET = (() => {
     const enoughFor30 = recent.length >= 4 && prior.length >= 4;
     const full = history.length >= 180 && quarter.length >= 60 && enoughFor30;
     if (!full || !(low > 0)) {
+      if (earlyExit.triggered) return { ...policy, call: 'Sell Now', reason: recentExitReason(earlyExit),
+        day, market, low, momentum: earlyExit.weekMomentum, horizon: 7, evidence: 'recent', earlyExit,
+        sellPath: 'recent-decline', sellEligible: true, eligible: true };
       const horizon = enoughFor30 && (last40 >= 18 || full) ? 30 :
         last21 >= 10 && recent.length >= 4 && twoWeeksAgo.length >= 4 ? 14 : null;
       if (!horizon) {
@@ -122,10 +170,10 @@ const OQ_MARKET = (() => {
       const first = percentile(horizon === 30 ? prior : twoWeeksAgo, .5);
       const momentum = percentile(recent, .5) / first - 1;
       let reason = 'Recent prices are steady. Keep the card or wait for a better entry while the price history builds.';
-      if (!(low > 0)) reason = 'A recent market trend is visible, but there is no current lowest listing. Check available copies and their condition before trading.';
+      if (!(low > 0)) reason = 'Hold: keep the card or wait for a better entry. The recent-decline Sell conditions are not met, and the longer-term rule lacks a current lowest listing.';
       else if (momentum >= .05) reason = 'Recent prices are rising. If you already own it, keep it for now. If you’re buying, wait for a pullback or more price history.';
-      else if (momentum <= -.05) reason = 'Recent prices are falling. Wait for prices to stabilize before buying. Review recent sold listings if you’re considering an exit.';
-      return { ...policy, call: 'Hold', reason, day, market, low, momentum, horizon, evidence: 'limited' };
+      else if (momentum <= -.05) reason = 'Hold: keep the card for now and wait for prices to stabilize before buying. The Sell conditions are not met.';
+      return { ...policy, call: 'Hold', reason, day, market, low, momentum, horizon, evidence: 'limited', earlyExit };
     }
 
     const recentMedian = percentile(recent, .5);
@@ -153,33 +201,37 @@ const OQ_MARKET = (() => {
     const eligible = buyEligible || sellEligible;
     let call = 'Hold';
     let reason = 'Keep the card or wait for a better entry. The price and trend do not support making a trade today.';
-    if (!distinct) {
+    if (earlyExit.triggered) {
+      call = 'Sell Now'; reason = recentExitReason(earlyExit);
+    } else if (!distinct) {
       reason = 'Prices have stayed too close together to justify a trade. Wait for a meaningful move.';
     } else if (!eligible) {
-      reason = policy.buyReason + ' ' + policy.sellReason;
+      reason = 'Hold: keep the card or wait for a better entry. ' + policy.buyReason + ' ' + policy.sellReason;
     } else if (buyEligible && buy.priceMet && buy.trendMet && buy.listingMet) {
       call = 'Buy Now';
-      reason = 'Market Price is low in both historical ranges, momentum has turned up, and the lowest listing is 5% to 50% below market.';
+      reason = 'Buy: Market Price is low in both historical ranges, momentum has turned up, and the lowest listing is 5% to 50% below market.';
     } else if (sellEligible && sell.priceMet && sell.trendMet && sell.listingMet) {
       call = 'Sell Now';
-      reason = 'Market Price is high in both historical ranges, momentum has turned down, and the lowest listing is close enough to market to support the price comparison.';
+      reason = 'Sell: Market Price is high in both historical ranges, momentum has turned down, and the lowest listing is close enough to market to support the price comparison.';
     } else if (buyEligible && buy.priceMet && buy.trendMet) {
-      reason = 'Watch for a buy. The price and rebound qualify, but the lowest listing is outside the range. Check the exact printing and condition.';
+      reason = 'Hold: keep the card or wait to buy. The price and rebound qualify, but the lowest listing is outside the Buy range.';
     } else if (sellEligible && sell.priceMet && sell.trendMet) {
-      reason = 'Review your exit price. The trend supports a sale review, but current listings don’t corroborate Market Price. Check recent sales first.';
+      reason = 'Hold: keep the card for now. The original Sell price and trend qualify, but the listing is outside its range and the recent-decline Sell conditions are not met.';
     } else if (buyEligible && buy.priceMet) {
       reason = 'Wait for an entry. The card is cheap relative to its history. Look for a sustained rebound and a qualifying listing before buying.';
     } else if (sellEligible && sell.priceMet) {
-      reason = 'Hold at the upper end of the range. If you’re considering selling, watch for a downturn and check current listings.';
+      reason = 'Hold: keep the card at the upper end of the range while waiting for the Sell conditions.';
     } else if (momentum >= .05) {
       reason = 'Keep it for now. Recent prices are rising, so let the price come down before buying.';
     } else if (momentum <= -.05) {
-      reason = 'Wait for prices to stabilize before buying. If you own it, compare recent sold listings before lowering your asking price.';
+      reason = 'Hold: keep the card for now and wait for prices to stabilize before buying. The Sell conditions are not met.';
     }
     return { call, reason, day, market, low, momentum, horizon: 30, evidence: 'full', year, recentRange,
-      ...policy, buyEligible, sellEligible, eligible,
-      buyReason: distinct ? policy.buyReason : 'Buy candidates need distinct buy and sell thresholds.',
-      sellReason: distinct ? policy.sellReason : 'Sale reviews need distinct buy and sell thresholds.', buy, sell };
+      ...policy, buyEligible, sellEligible: sellEligible || earlyExit.triggered, eligible: eligible || earlyExit.triggered,
+      earlyExit, sellPath: call === 'Sell Now' ? earlyExit.triggered ? 'recent-decline' : 'percentile' : null,
+      buyReason: distinct ? policy.buyReason : 'Buy needs distinct buy and sell thresholds.',
+      originalSellReason: distinct ? policy.sellReason : 'The original Sell path needs distinct buy and sell thresholds.',
+      sellReason: earlyExit.triggered ? recentExitReason(earlyExit) : distinct ? policy.sellReason : 'The original Sell path needs distinct buy and sell thresholds.', buy, sell };
   }
 
   function marketWindow(points, day) {
@@ -250,7 +302,7 @@ const OQ_MARKET = (() => {
     return analyzeSealedQuote(sealedQuote(points), today, singlesMoves, singlesCount);
   }
 
-  return { analyze, eligibility, strategy, analyzeSealed, analyzeSealedQuote, sealedQuote, marketWindow, saleProceeds, defaultShipping, summaryVersion,
+  return { analyze, eligibility, recentExit, strategy, analyzeSealed, analyzeSealedQuote, sealedQuote, marketWindow, saleProceeds, defaultShipping, summaryVersion,
     ebaySoldSearch, ebayItemId, summarizeComps, watchTargets };
 })();
 

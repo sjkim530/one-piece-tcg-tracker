@@ -18,7 +18,7 @@ function harness() {
   const context = vm.createContext({ S, $, $$: () => badges,
     C: { qtyOf: item => item.qty ?? 1, isGraded: item => !!item.grader },
     esc: value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char])),
-    signalLabels: { 'Sell Now': 'Review for sale' }, collectionHistoryRun: run,
+    signalLabels: { 'Sell Now': 'Sell' }, collectionHistoryRun: run,
     fetch() { throw Error('Collection badges must reuse the existing scan'); }
   });
   const printing = source.slice(source.indexOf('  function holdingPrinting('), source.indexOf('  function priceForKey('));
@@ -82,16 +82,16 @@ test('both view badges carry verdict colors and an escaped accessible explanatio
   assert.match(edit, /^<button type="button"/); assert.match(edit, /data-key="7" data-printing="Foil"/);
 });
 
-test('async refresh updates gallery and edit badges and preserves unique-finish Review for sale counts', () => {
+test('async refresh updates gallery and edit badges and preserves unique-finish Sell counts', () => {
   const h = harness(), items = [h.item('a'), h.item('b'), h.item('c', 'Normal'), { ...h.item('graded'), grader: 'PSA' }];
   const gallery = h.badge('a'), edit = h.badge('a', 'BUTTON'), normal = h.badge('c');
   h.run.signals.set(h.key('Foil'), { call: 'Sell Now', reason: 'Sell evidence.' });
   h.run.signals.set(h.key('Normal'), { call: 'Hold', reason: 'Hold evidence.' });
   h.api.renderCollectionSignals(items);
-  assert.equal(h.$('#col-sell').textContent, 'Review for sale (1)');
+  assert.equal(h.$('#col-sell').textContent, 'Sell (1)');
   assert.equal(gallery.textContent, 'Sell'); assert.equal(edit.textContent, 'Sell'); assert.equal(normal.textContent, 'Hold');
   assert.match(edit['aria-label'], /View card details/); assert.equal(h.api.isSellNow(items[3]), false);
   h.run.signals.set(h.key('Foil'), { call: 'Buy Now', reason: 'Buy evidence.' }); h.api.renderCollectionSignals(items);
-  assert.equal(h.$('#col-sell').textContent, 'Review for sale (0)');
+  assert.equal(h.$('#col-sell').textContent, 'Sell (0)');
   assert.equal(gallery.textContent, 'Buy'); assert.equal(edit.dataset.call, 'Buy Now');
 });

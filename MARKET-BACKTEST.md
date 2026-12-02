@@ -2,16 +2,38 @@
 
 **Earlier rules:** The published figures below used a $10 minimum for both Buy
 and Sell. The subsequent `rarity-sell-v1` strategy applied rarity-based
-eligibility only to Sell while keeping Buy at $10. The current
+eligibility only to Sell while keeping Buy at $10. The later
 `rarity-trades-v1` strategy applies the same eligibility to **both** directions:
 Common and Uncommon are excluded, Rare must be at least $1, and other known
 printed rarities qualify at any positive Market Price. Alternate-art stars do
 not change the printed C/UC/R restrictions. These figures have not been rerun
-or relabeled as evidence for either newer strategy. Current-rule forward
-tracking is reported separately and excludes flags from both earlier rules.
+or relabeled as evidence for newer strategies. The current `direct-sell-v1`
+strategy preserves those percentile paths and also issues Sell after a 3%
+decline from the highest rolling seven-day median over the last 30 endpoint
+dates, with the latest weekly median below the preceding weekly median.
+That added path requires Market Price of at least $1 for every eligible
+rarity, 35 elapsed history days, at least 24 quotes in the last 30 days, four
+quotes per usable seven-day median, and a quote within the last four UTC
+dates. One qualifying snapshot confirms Sell; it persists while conditions
+hold and takes priority over a simultaneous Buy. It does not use listings,
+fees, acquisition cost, or vendor offers. The original paths keep their
+existing eligibility and listing requirements, including sub-$1 Sell for
+eligible rarities other than R. Current-rule forward tracking excludes all
+earlier strategies' frozen flags.
+
+The December 2 private research selected one snapshot rather than waiting a
+second day for confirmation. On the already-inspected descriptive holdout,
+there were 2,676 qualifying events; the median observed drop at detection
+was 6.62%, not exactly the 3% trigger. Over the next 14 days, 73.32% declined
+further and 11.66% rebounded at least 5%. These event observations used an
+observed crossing and a 30-day cooldown; live recommendations use the ongoing
+condition, so they are not the same sample as every daily Sell label. The
+holdout had already been inspected, metadata reflects the current catalog,
+and daily Market Price is not an executable sale quote. This is descriptive
+research, not independent validation or a guarantee for individual cards.
 
 The historical table uses the original rule names. In the app these flags are
-called Buy candidate, Review for sale, and Hold. The table evaluates the
+now called Buy, Sell, and Hold. The table evaluates the earlier
 full-history rules. The app also offers a limited-evidence Hold when shorter
 history supports a recent trend, or when a listing is missing. Those cases
 are outside this backtest. Forward results in Market Scanner are collected

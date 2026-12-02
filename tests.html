@@ -866,6 +866,13 @@
   });
 
   describe('market verdict evidence');
+  it('says Sell on a confirmed recent decline without six months of history or a listing', () => {
+    const points = Array.from({ length: 36 }, (_, day) => [day, day >= 32 ? 9700 : 10000, null]);
+    const verdict = OQ_MARKET.analyze(points, 35, 'SR');
+    eq([verdict.call, verdict.evidence, verdict.sellPath], ['Sell Now', 'recent', 'recent-decline']);
+    eq([verdict.earlyExit.reference, verdict.earlyExit.currentMedian, verdict.earlyExit.requiredConfirmations], [10000, 9700, 1]);
+    eq(OQ_MARKET.analyze(points.slice(1), 35, 'SR').call, 'Hold');
+  });
   it('uses the same printed rarity and price eligibility for Buy and Sell', () => {
     const prices = amount => Array.from({ length: 201 }, (_, day) => [day,
       day >= 194 ? amount : day >= 167 && day <= 173 ? Math.round(amount * 1.8) : Math.round(amount * (.4 + day % 40 / 100)), amount]);
