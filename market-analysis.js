@@ -3,8 +3,8 @@ const OQ_MARKET = (() => {
   'use strict';
 
   const defaultShipping = 500;
-  const summaryVersion = 6;
-  const strategy = 'bounded-sell-v1';
+  const summaryVersion = 7;
+  const strategy = 'bounded-sell-90d-v1';
   const earlyExitConfirmations = 1;
   const tradeRarities = new Set(['R', 'SR', 'SEC', 'SP', 'TR', 'L', 'PR', 'DON']);
 
@@ -42,10 +42,14 @@ const OQ_MARKET = (() => {
       if (!Number.isInteger(date) || date > day || !Number.isFinite(price) || price <= 0) continue;
       first = Math.min(first, date); prices.set(date, price);
     }
+    const medians = new Map();
     const medianAt = end => {
+      if (medians.has(end)) return medians.get(end);
       const values = [];
       for (let date = end - 6; date <= end; date++) if (prices.has(date)) values.push(prices.get(date));
-      return values.length >= 4 ? percentile(values, .5) : null;
+      const median = values.length >= 4 ? percentile(values, .5) : null;
+      medians.set(end, median);
+      return median;
     };
     const at = end => {
       const market = prices.get(end), currentMedian = medianAt(end), priorMedian = medianAt(end - 7);
@@ -66,15 +70,26 @@ const OQ_MARKET = (() => {
         matched: inWindow && market >= 100 && currentMedian < priorMedian };
     };
     const latest = at(day);
+    let reference90 = null, reference90Day = null;
+    for (let endpoint = day - 89; endpoint <= day; endpoint++) {
+      const median = medianAt(endpoint);
+      if (median != null && (reference90 == null || median > reference90)) { reference90 = median; reference90Day = endpoint; }
+    }
+    const quotes90 = [...prices.keys()].filter(date => date >= day - 89 && date <= day).length;
+    const ready90 = day - first >= 95 && quotes90 >= 72 && reference90 != null;
+    const longerHigh = { ready: ready90, reference: reference90, referenceDay: reference90Day, quotes90,
+      elapsedDays: Number.isFinite(first) ? day - first : 0, maximumDrop: .10,
+      drop: reference90 > 0 && latest.market > 0 ? 1 - latest.market / reference90 : null,
+      withinCap: ready90 && latest.market >= reference90 * .90 - 1e-9 };
     let confirmations = 0;
     for (let endpoint = day; endpoint > day - earlyExitConfirmations; endpoint--) {
       if (!(endpoint === day ? latest : at(endpoint)).matched) break;
       confirmations++;
     }
-    return { ...latest, eligible: policy.sellEligible && latest.market >= 100, threshold: .03, maximumDrop: .05,
+    return { ...latest, longerHigh, eligible: policy.sellEligible && latest.market >= 100, threshold: .03, maximumDrop: .05,
       confirmations, requiredConfirmations: earlyExitConfirmations,
-      confirmed: policy.sellEligible && latest.matched && confirmations >= earlyExitConfirmations,
-      triggered: policy.sellEligible && latest.matched && confirmations >= earlyExitConfirmations };
+      confirmed: policy.sellEligible && latest.matched && longerHigh.withinCap && confirmations >= earlyExitConfirmations,
+      triggered: policy.sellEligible && latest.matched && longerHigh.withinCap && confirmations >= earlyExitConfirmations };
   }
 
   function recentExitReason(exit) {
@@ -82,6 +97,9 @@ const OQ_MARKET = (() => {
   }
 
   const pastExitReason = exit => `Hold: already ${(exit.drop * 100).toFixed(1)}% below recent high, outside the 5% exit window.`;
+  const longHighReason = guard => !guard.ready
+    ? 'Hold: Sell needs 95 elapsed history days and at least 72 quotes in the last 90 days to verify the longer-term high.'
+    : `Hold: already ${(guard.drop * 100).toFixed(1)}% below the 90-day high reference, beyond the 10% Sell limit.`;
 
   function priceContext(points, day, market, earlyExit = {}) {
     if (!Number.isInteger(day) || !Number.isFinite(market) || market <= 0) return null;
@@ -158,8 +176,10 @@ const OQ_MARKET = (() => {
     if (!(Number.isFinite(market) && market > 0)) return insufficient('Wait for a positive Market Price.');
     const policy = eligibility(market, effectiveRarity);
     const earlyExit = recentExit(points, day, policy);
+    const longerHigh = earlyExit.longerHigh;
     const context = priceContext(points, day, market, earlyExit);
     const recentSellBlocked = policy.sellEligible && earlyExit.outsideWindow && market >= 100 && earlyExit.currentMedian < earlyExit.priorMedian;
+    const longSellBlocked = policy.sellEligible && earlyExit.matched && longerHigh.ready && !longerHigh.withinCap;
 
     const history = [];
     const quarter = [];
@@ -199,8 +219,10 @@ const OQ_MARKET = (() => {
       else if (momentum >= .05) reason = 'Recent prices are rising. If you already own it, keep it for now. If you’re buying, wait for a pullback or more price history.';
       else if (momentum <= -.05) reason = 'Hold: keep the card for now and wait for prices to stabilize before buying. The Sell conditions are not met.';
       if (recentSellBlocked) reason = pastExitReason(earlyExit);
+      if (longSellBlocked || (policy.sellEligible && earlyExit.matched && !longerHigh.ready)) reason = longHighReason(longerHigh);
       return { ...policy, call: 'Hold', reason, day, market, low, momentum, horizon, evidence: 'limited', earlyExit, priceContext: context,
-        sellEligible: policy.sellEligible && earlyExit.withinCap, sellBlockedByWindow: recentSellBlocked };
+        sellEligible: policy.sellEligible && earlyExit.withinCap && longerHigh.withinCap, sellBlockedByWindow: recentSellBlocked,
+        sellBlockedByLongHigh: longSellBlocked, sellMissingLongHistory: policy.sellEligible && earlyExit.matched && !longerHigh.ready };
     }
 
     const recentMedian = percentile(recent, .5);
@@ -223,11 +245,13 @@ const OQ_MARKET = (() => {
     }
     const distinct = buyPrice < sellPrice;
     const buyEligible = policy.buyEligible && distinct;
-    const sellEligible = policy.sellEligible && distinct && earlyExit.withinCap;
+    const sellEligible = policy.sellEligible && distinct && earlyExit.withinCap && longerHigh.withinCap;
     buy.eligible = buyEligible; sell.eligible = sellEligible;
     const eligible = buyEligible || sellEligible;
     const originalSellCandidate = policy.sellEligible && distinct && sell.priceMet && sell.trendMet && sell.listingMet;
     const sellBlockedByWindow = recentSellBlocked || (earlyExit.outsideWindow && originalSellCandidate);
+    const sellBlockedByLongHigh = longSellBlocked || (originalSellCandidate && earlyExit.withinCap && longerHigh.ready && !longerHigh.withinCap);
+    const sellMissingLongHistory = policy.sellEligible && !longerHigh.ready && (earlyExit.matched || (originalSellCandidate && earlyExit.withinCap));
     let call = 'Hold';
     let reason = 'Keep the card or wait for a better entry. The price and trend do not support making a trade today.';
     if (earlyExit.triggered) {
@@ -256,12 +280,15 @@ const OQ_MARKET = (() => {
       reason = 'Hold: keep the card for now and wait for prices to stabilize before buying. The Sell conditions are not met.';
     }
     if (call === 'Hold' && sellBlockedByWindow) reason = pastExitReason(earlyExit);
-    const originalSellReason = !earlyExit.ready ? 'Sell needs a valid recent-high reference to verify the 5% maximum decline.'
+    if (call === 'Hold' && (sellBlockedByLongHigh || sellMissingLongHistory)) reason = longHighReason(longerHigh);
+    const originalSellReason = !longerHigh.ready ? 'Sell needs 95 elapsed history days and at least 72 quotes in the last 90 days to verify the longer-term high.'
+      : !longerHigh.withinCap ? 'Sell is unavailable more than 10% below the 90-day high reference.'
+      : !earlyExit.ready ? 'Sell needs a valid recent-high reference to verify the 5% maximum decline.'
       : earlyExit.outsideWindow ? 'Sell is unavailable beyond the 5% exit window.'
       : distinct ? policy.sellReason : 'The original Sell path needs distinct buy and sell thresholds.';
     return { call, reason, day, market, low, momentum, horizon: 30, evidence: 'full', year, recentRange,
       ...policy, buyEligible, sellEligible: sellEligible || earlyExit.triggered, eligible: eligible || earlyExit.triggered,
-      earlyExit, priceContext: context, sellBlockedByWindow,
+      earlyExit, priceContext: context, sellBlockedByWindow, sellBlockedByLongHigh, sellMissingLongHistory,
       sellPath: call === 'Sell Now' ? earlyExit.triggered ? 'recent-decline' : 'percentile' : null,
       buyReason: distinct ? policy.buyReason : 'Buy needs distinct buy and sell thresholds.',
       originalSellReason,

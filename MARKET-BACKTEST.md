@@ -1,6 +1,28 @@
 # Card market backtest
 
-**Current correction — `bounded-sell-v1`, summary schema 6:** The recent-decline
+**Current strategy — `bounded-sell-90d-v1`, summary schema 7 (3.14.0):** Every
+Sell path must also pass a longer-term high guard. Its reference is the highest
+rolling seven-day median with an endpoint on the latest 90 calendar dates,
+including the latest date. Each usable median needs four actual quotes. The
+guard needs at least 95 elapsed history days and 72 actual quotes on those
+90 dates; missing coverage does not pass. Market Price must be at least 90%
+of that reference, inclusive. Buy conditions are unchanged.
+
+The December 3 private study classified the same bounded-decline event dates,
+with observed crossings and a 30-day cooldown, under 5% and 10% guards. On the
+training cohort with valid 90-day history, the 10% guard retained 971 of 1,848
+events; 71.78% declined further after 14 days, versus 64.18% before the guard.
+The 5% guard retained only 760. The previously inspected retrospective
+validation cohort retained 806 of 1,495 under 10%, versus 562 under 5%.
+This supports 10% as a practical guard, not a universally optimal price or a
+prediction of recovery. Events blocked by either guard often still declined.
+Only the recent-decline path was researched; applying this high-distance
+limit to the original percentile Sell path is a consistent product rule,
+not separately validated predictive performance. Missing 90-day coverage was
+reported separately. Current catalog selection and correlated cards remain
+limitations. Earlier frozen signal ledgers are not relabeled.
+
+**Previous correction — `bounded-sell-v1`, summary schema 6:** The recent-decline
 Sell path accepts an inclusive **3%–5%** decline, not an unbounded decline of
 at least 3%. Every Sell path, including the original percentile path, requires
 a valid recent-high reference and rejects declines beyond 5%. Once past that

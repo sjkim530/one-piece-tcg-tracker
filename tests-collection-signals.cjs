@@ -121,6 +121,15 @@ test('visible context follows exact finish asynchronously and clears on loading,
   h.run.signals.get(h.key('Foil')).priceContext = { ...context, recentHighChange: -.449 };
   h.api.renderCollectionSignals(items); assert.match(gallery.innerHTML, /Past window: −44\.9%/);
   assert.equal((gallery.innerHTML.match(/<span>/g) || []).length, 1);
+  h.run.signals.get(h.key('Foil')).sellBlockedByLongHigh = true;
+  h.run.signals.get(h.key('Foil')).earlyExit = { longerHigh: { drop: .3533 } };
+  h.api.renderCollectionSignals(items); assert.match(gallery.innerHTML, /90-day high: −35\.3%/);
+  assert.doesNotMatch(gallery.innerHTML, /Past window|Gain|Decline/);
+  assert.equal((gallery.innerHTML.match(/<span>/g) || []).length, 1);
+  h.run.signals.get(h.key('Foil')).sellBlockedByLongHigh = false;
+  h.run.signals.get(h.key('Foil')).sellMissingLongHistory = true;
+  h.api.renderCollectionSignals(items); assert.match(gallery.innerHTML, /90-day history needed/);
+  assert.doesNotMatch(gallery.innerHTML, /Past window|Gain|Decline/);
   items[0].grader = 'PSA'; h.api.renderCollectionSignals(items); assert.equal(gallery.innerHTML, ''); delete items[0].grader;
   h.run.signals.get(h.key('Foil')).priceContext.day = day - 4;
   h.api.renderCollectionSignals(items); assert.equal(gallery.innerHTML, '');

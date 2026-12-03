@@ -68,7 +68,7 @@ test('printed rarity uses canonical SP/TR overrides while starred C/UC/R keep ba
 });
 
 test('sub-$10 Buy uses the same rarity policy as Sell, including the exact R $1 boundary', () => {
-  assert.equal(market.strategy, 'bounded-sell-v1');
+  assert.equal(market.strategy, 'bounded-sell-90d-v1');
   assert.equal(market.analyze(buySeries(99), today, 'R').call, 'Hold');
   assert.equal(market.analyze(buySeries(100), today, 'R').call, 'Buy Now');
   for (const rarity of ['SR', 'SEC', 'SP', 'TR', 'L', 'PR', 'DON']) {
@@ -115,18 +115,18 @@ test('freshness, history, falling momentum, upper percentile and 90–125% listi
   assert.notEqual(market.analyze(rising, today, 'SR').call, 'Sell Now');
 });
 
-function earlySeries(price = 9700, length = 36) {
+function earlySeries(price = 9700, length = 96) {
   return Array.from({ length }, (_, i) => [today - length + 1 + i, i >= length - 4 ? price : 10000, null]);
 }
 
-test('recent Sell confirms on one snapshot at exactly 3% with 35 elapsed days and no listing', () => {
+test('recent Sell confirms on one snapshot at exactly 3% with 95 elapsed days and no listing', () => {
   const points = earlySeries();
   const result = market.analyze(points, today, 'SR');
   assert.equal(result.call, 'Sell Now'); assert.equal(result.evidence, 'recent');
   assert.equal(result.sellPath, 'recent-decline'); assert.equal(result.earlyExit.confirmed, true);
   assert.equal(result.earlyExit.requiredConfirmations, 1); assert.equal(result.earlyExit.reference, 10000);
   assert.equal(result.earlyExit.currentMedian, 9700); assert.equal(result.earlyExit.priorMedian, 10000);
-  assert.equal(result.earlyExit.elapsedDays, 35); assert.equal(result.low, null);
+  assert.equal(result.earlyExit.elapsedDays, 95); assert.equal(result.low, null);
   assert.equal(market.analyze(earlySeries(9701), today, 'SR').call, 'Hold');
   assert.equal(market.analyze(earlySeries(9700, 35), today, 'SR').call, 'Hold');
   assert.equal(market.analyze(points, today + 3, 'SR').call, 'Sell Now');
@@ -138,15 +138,15 @@ test('recent Sell confirms on one snapshot at exactly 3% with 35 elapsed days an
 
 test('recent Sell uses calendar windows, quote coverage and valid weekly medians', () => {
   const points = earlySeries();
-  const gap = points.filter((_, i) => i < 10 || i > 15);
+  const gap = points.filter((_, i) => i < points.length - 26 || i > points.length - 21);
   assert.equal(market.analyze(gap, today, 'SR').earlyExit.quotes30, 24);
   assert.equal(market.analyze(gap, today, 'SR').call, 'Sell Now');
-  assert.notEqual(market.analyze(gap.filter((_, i) => i !== 10), today, 'SR').call, 'Sell Now');
-  for (const indexes of [[29, 30, 31, 32], [22, 23, 24, 25]]) {
+  assert.notEqual(market.analyze(gap.filter(point => point[0] !== today - 19), today, 'SR').call, 'Sell Now');
+  for (const indexes of [[89, 90, 91, 92], [82, 83, 84, 85]]) {
     const missingWeek = points.filter((_, i) => !indexes.includes(i));
     assert.notEqual(market.analyze(missingWeek, today, 'SR').call, 'Sell Now');
   }
-  const outlier = points.map((point, i) => [point[0], i === 35 ? 9700 : 10000, null]);
+  const outlier = points.map((point, i) => [point[0], i === points.length - 1 ? 9700 : 10000, null]);
   assert.equal(market.analyze(outlier, today, 'SR').call, 'Hold');
   const rawSpike = earlySeries(9800).map((point, i) => [point[0], i === 15 ? 20000 : point[1], null]);
   assert.equal(market.analyze(rawSpike, today, 'SR').call, 'Hold');
@@ -169,7 +169,7 @@ test('recent Sell is causal, ignores expired references and keeps its own $1 flo
 
 test('recent Sell takes priority over a simultaneously qualified original Buy and bypasses distinct percentile thresholds', () => {
   const collision = Array.from({ length: 201 }, (_, i) => [today - 200 + i,
-    i >= 194 ? 1000 : i >= 174 ? 1032 : i >= 167 ? 800 : 1800, 900]);
+    i >= 194 ? 1000 : i >= 174 ? 1032 : i >= 167 ? 800 : 1000 + i % 40, 900]);
   const overlapping = market.analyze(collision, today, 'SR');
   assert.equal(overlapping.buy.eligible && overlapping.buy.priceMet && overlapping.buy.trendMet && overlapping.buy.listingMet, true);
   assert.equal(overlapping.call, 'Sell Now'); assert.equal(overlapping.earlyExit.confirmed, true);
@@ -227,7 +227,7 @@ test('recent-only and full-history Sell details render their evidence without un
     assert.match(host.innerHTML, /data-call="Sell Now">Sell</);
     assert.match(host.innerHTML, /Online sale proceeds \(optional\)/);
     assert.doesNotMatch(host.innerHTML, /<details[^>]*\bopen\b/);
-    if (points.length === 36) {
+    if (points.length === 96) {
       assert.match(host.innerHTML, /Recent high reference/); assert.match(host.innerHTML, /\$100\.00/);
       assert.match(host.innerHTML, /Latest \/ previous 7-day median/); assert.match(host.innerHTML, /\$97\.00 \/ \$100\.00/);
       assert.doesNotMatch(host.innerHTML, /Typical one-year range/);
@@ -270,6 +270,84 @@ test('rising Hold can pass 20% while median gain and recent-high change remain i
   assert.ok(decline.priceContext.gain > 0); assert.ok(decline.priceContext.recentHighChange < 0);
   assert.equal(decline.priceContext.recentHigh, decline.earlyExit.reference);
   assert.equal(market.analyze(mixed, today + 4, 'SR').priceContext, undefined);
+});
+
+function guardedSeries(price = 9000, high = 10000, recent = 9300, length = 121) {
+  return Array.from({ length }, (_, i) => [today - length + 1 + i,
+    i >= length - 4 ? price : i < length - 61 ? high : recent, null]);
+}
+
+test('90-day Sell guard includes exactly 10% and rejects 10.01% without disabling Buy', () => {
+  const at = market.analyze(guardedSeries(), today, 'SR');
+  assert.equal(market.summaryVersion, 7); assert.equal(market.strategy, 'bounded-sell-90d-v1');
+  assert.equal(at.call, 'Sell Now'); assert.equal(at.earlyExit.longerHigh.reference, 10000);
+  assert.equal(at.earlyExit.longerHigh.withinCap, true);
+  const beyond = market.analyze(guardedSeries(8999), today, 'SR');
+  assert.equal(beyond.call, 'Hold'); assert.equal(beyond.earlyExit.inWindow, true);
+  assert.equal(beyond.earlyExit.longerHigh.withinCap, false); assert.equal(beyond.sellBlockedByLongHigh, true);
+  assert.match(beyond.reason, /90-day high reference.*10% Sell limit/);
+  assert.equal(market.analyze(buySeries(1000, true), today, 'SR').call, 'Buy Now');
+});
+
+test('90-day coverage requires 95 elapsed days and 72 actual quotes; missing history is not a pass', () => {
+  const short = market.analyze(earlySeries(9700, 36), today, 'SR');
+  assert.equal(short.earlyExit.ready, true); assert.equal(short.earlyExit.matched, true);
+  assert.equal(short.call, 'Hold'); assert.equal(short.sellMissingLongHistory, true);
+  assert.equal(short.sellEligible, false); assert.match(short.reason, /95 elapsed history days.*72 quotes/);
+  assert.equal(market.analyze(earlySeries(9700, 95), today, 'SR').earlyExit.longerHigh.ready, false);
+  assert.equal(market.analyze(earlySeries(9700, 96), today, 'SR').earlyExit.longerHigh.ready, true);
+  const points = guardedSeries();
+  const at = points.filter(p => p[0] < today - 89 || p[0] > today - 72);
+  const below = points.filter(p => p[0] < today - 89 || p[0] > today - 71);
+  const pass = market.analyze(at, today, 'SR'), fail = market.analyze(below, today, 'SR');
+  assert.equal(pass.earlyExit.longerHigh.quotes90, 72); assert.equal(pass.call, 'Sell Now');
+  assert.equal(fail.earlyExit.longerHigh.quotes90, 71); assert.equal(fail.call, 'Hold');
+  assert.equal(fail.sellMissingLongHistory, true);
+});
+
+test('sustained older highs guard a renewed decline, while isolated spikes and expired references do not', () => {
+  const points = guardedSeries(9700, 15000, 10000);
+  const sustained = market.analyze(points, today, 'SR');
+  assert.equal(sustained.earlyExit.reference, 10000); assert.equal(sustained.earlyExit.inWindow, true);
+  assert.equal(sustained.earlyExit.longerHigh.reference, 15000); assert.equal(sustained.call, 'Hold');
+  assert.equal(sustained.sellBlockedByLongHigh, true); assert.match(sustained.reason, /35\.3% below the 90-day/);
+  const spike = points.map((p, i) => [p[0], i === 50 ? 15000 : i >= points.length - 4 ? 9700 : 10000, p[2]]);
+  const isolated = market.analyze(spike, today, 'SR');
+  assert.equal(isolated.earlyExit.longerHigh.reference, 10000); assert.equal(isolated.call, 'Sell Now');
+  const expired = Array.from({ length: 181 }, (_, i) => [today - 180 + i, i < 50 ? 15000 : i >= 177 ? 9700 : 10000, null]);
+  assert.equal(market.analyze(expired, today, 'SR').earlyExit.longerHigh.reference, 10000);
+  assert.equal(market.analyze(expired, today, 'SR').call, 'Sell Now');
+  const future = [...points, [today + 1, 50000, null]];
+  assert.deepEqual(market.recentExit(future, today, market.eligibility(9700, 'SR')),
+    market.recentExit(points, today, market.eligibility(9700, 'SR')));
+});
+
+test('original percentile Sell cannot bypass an old high or missing 90-day coverage', () => {
+  const points = sellSeries(100).map((p, i) => [p[0], i >= 118 && i <= 133 ? 150 : p[1], p[2]]);
+  const result = market.analyze(points, today, 'SR');
+  assert.equal(result.earlyExit.withinCap, true); assert.equal(result.sell.priceMet && result.sell.trendMet && result.sell.listingMet, true);
+  assert.equal(result.earlyExit.longerHigh.reference, 150); assert.equal(result.sell.eligible, false);
+  assert.equal(result.call, 'Hold'); assert.equal(result.sellBlockedByLongHigh, true);
+  const extraHistory = Array.from({ length: 60 }, (_, i) => [today - 260 + i, 50 + i % 20, 100]);
+  const missing = [...extraHistory, ...sellSeries(100)].filter(p => p[0] < today - 89 || p[0] > today - 65);
+  const sparse = market.analyze(missing, today, 'SR');
+  assert.equal(sparse.evidence, 'full'); assert.equal(sparse.earlyExit.ready, true);
+  assert.equal(sparse.earlyExit.longerHigh.ready, false); assert.equal(sparse.call, 'Hold');
+  assert.equal(sparse.sellMissingLongHistory, true); assert.match(sparse.sellReason, /95 elapsed history days/);
+});
+
+test('blocked scanner cards show a single correct guard reason, not extra near-trade hints', () => {
+  const source = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
+  const code = source.slice(source.indexOf('  function scannerExplanation('), source.indexOf('  function renderScannerResults('));
+  const context = vm.createContext({ esc: value => String(value), signalLabels: { 'Buy Now': 'Buy', 'Sell Now': 'Sell' },
+    E: { money: value => '$' + value.toFixed(2) } });
+  vm.runInContext(code + '\nthis.explain=scannerExplanation;', context);
+  for (const points of [guardedSeries(8999), earlySeries(9700, 36)]) {
+    const verdict = market.analyze(points, today, 'SR'), html = context.explain(verdict);
+    assert.equal((html.match(/<span class="small muted">/g) || []).length, 1);
+    assert.doesNotMatch(html, /scanner-condition|Sell can also qualify/);
+    assert.match(html, /90-day|90 days/);
+  }
 });
 
 function fixture() {
@@ -317,7 +395,7 @@ test('new tracker flags follow rarity policy and old same-day snapshots stay byt
     assert.deepEqual(snapshot.calls.map(row => row.key).sort(), ['1:Foil', '2:Foil', '6:Foil', '7:Foil']);
     const report = JSON.parse(fs.readFileSync(path.join(f.dir, 'signal-performance.json')));
     assert.equal(report.version, 2); assert.equal(report.strategy, market.strategy); assert.equal(report.trackedDays, 1);
-    for (const strategy of [undefined, 'rarity-sell-v1', 'rarity-trades-v1', 'direct-sell-v1']) {
+    for (const strategy of [undefined, 'rarity-sell-v1', 'rarity-trades-v1', 'direct-sell-v1', 'bounded-sell-v1']) {
       const old = JSON.stringify({ version: 1, strategy, day: today, calls: [{ key: '3:Foil', call: 'Sell Now' }], peers: {} });
       fs.writeFileSync(file, old); f.run('track-market-signals.cjs');
       assert.equal(fs.readFileSync(file, 'utf8'), old);

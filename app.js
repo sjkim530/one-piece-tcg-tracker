@@ -6,7 +6,7 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '3.13.0';
+  const APP_VERSION = '3.14.0';
 
   const $  = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
@@ -1773,12 +1773,12 @@
       if (report.version !== 2 || report.strategy !== OQ_MARKET.strategy || !Array.isArray(report.results)) throw new Error('Unknown report format');
       if (scannerRun !== run) return;
       if (!report.trackedDays) {
-        host.textContent = 'Forward tracking for the bounded Sell rule starts with the next daily snapshot. Earlier strategies, including uncapped decline exits, are excluded.';
+        host.textContent = 'Forward tracking for the bounded Sell rule with the 90-day high guard starts with the next daily snapshot. Earlier strategies are excluded.';
         return;
       }
       const pct = value => value == null ? '—' : E.pct(value, 1);
       const stamp = Math.floor(Date.parse(report.sourceUpdatedAt) / 86400000);
-      host.innerHTML = `<p>Current bounded Sell strategy · Tracking since ${esc(OQ_HISTORY.dateLabel(report.start))} ·
+      host.innerHTML = `<p>Current bounded Sell strategy with 90-day high guard · Tracking since ${esc(OQ_HISTORY.dateLabel(report.start))} ·
         ${Number(report.trackedDays)} of ${stamp - Number(report.start) + 1} UTC dates recorded ·
         Report through ${esc(OQ_HISTORY.dateLabel(stamp))}.
         ${Number(report.legacyDays) || 0} earlier-rule dates excluded.</p>` +
@@ -1815,6 +1815,12 @@
           ? `Gain ${signed(context.gain)} vs median` : 'High historical price';
         reference = 'Original percentile Sell. Gain compares Market Price with the prior 30-day median; it is not a gain-only Sell trigger.';
       }
+    } else if (analysis.call === 'Hold' && analysis.sellBlockedByLongHigh && Number.isFinite(analysis.earlyExit?.longerHigh?.drop)) {
+      reason = `90-day high: ${signed(-analysis.earlyExit.longerHigh.drop)}`;
+      reference = 'Market Price is more than 10% below the highest rolling seven-day median over the last 90 endpoint dates, beyond the permitted Sell limit.';
+    } else if (analysis.call === 'Hold' && analysis.sellMissingLongHistory) {
+      reason = '90-day history needed';
+      reference = 'Sell needs 95 elapsed history days and at least 72 quotes in the last 90 days to verify the longer-term high.';
     } else if (analysis.call === 'Hold' && analysis.sellBlockedByWindow && Number.isFinite(context.recentHighChange)) {
       reason = `Past window: ${signed(context.recentHighChange)}`;
       reference = 'Market Price is more than 5% below its recent high reference, beyond the permitted Sell exit window.';
@@ -1823,12 +1829,13 @@
   }
 
   function scannerExplanation(analysis) {
-    const exclusions = analysis.evidence === 'full' ? [!analysis.buyEligible && analysis.buyReason, !analysis.sellEligible && analysis.sellReason]
-      .filter(reason => reason && !analysis.reason.includes(reason)) : [];
+    const guardedHold = analysis.call === 'Hold' && (analysis.sellBlockedByLongHigh || analysis.sellMissingLongHistory || analysis.sellBlockedByWindow);
+    const exclusions = analysis.evidence === 'full' && !guardedHold ? [!analysis.buyEligible && analysis.buyReason, !analysis.sellEligible && analysis.sellReason]
+      .filter(reason => reason && !analysis.reason.includes(reason) && !(guardedHold && reason === analysis.sellReason)) : [];
     const note = `<span class="small muted">${analysis.evidence === 'limited' ? '<strong>Limited evidence.</strong> ' : ''}${esc(analysis.reason)}</span>` +
       exclusions.map(reason => `<span class="small muted">${esc(reason)}</span>`).join('') +
-      (analysis.call === 'Hold' && analysis.earlyExit?.eligible && !analysis.earlyExit.outsideWindow ? '<span class="small muted">For eligible printed rarities, Sell can also qualify at $1+ within a 3–5% decline from the recent high reference, with a weakening weekly trend and enough history. No Sell path can qualify beyond a 5% decline.</span>' : '');
-    if (!analysis.eligible || analysis.call !== 'Hold') return note;
+      (analysis.call === 'Hold' && !guardedHold && analysis.earlyExit?.eligible && !analysis.earlyExit.outsideWindow ? '<span class="small muted">For eligible printed rarities, Sell can also qualify at $1+ within a 3–5% decline from the recent high reference, with a weakening weekly trend and enough history. Every Sell path also requires enough 90-day history and a price within 10% of that high reference.</span>' : '');
+    if (guardedHold || !analysis.eligible || analysis.call !== 'Hold') return note;
     const money = cents => E.money(cents / 100, 2);
     const listRange = rule => `${money(rule.minListing)}–${money(rule.maxListing)} at this Market Price`;
     const directions = [
@@ -3676,21 +3683,27 @@
           <div><dt>Market Price vs. reference</dt><dd>${pct(-call.earlyExit.drop)}</dd></div>
           <div><dt>Latest / previous 7-day median</dt><dd>${money(call.earlyExit.currentMedian)} / ${money(call.earlyExit.priorMedian)}</dd></div>
           <div><dt>Weekly median change</dt><dd>${pct(call.earlyExit.weekMomentum)}</dd></div>` : ''}
+          ${call.earlyExit?.longerHigh ? `
+          <div><dt>90-day high coverage</dt><dd>${call.earlyExit.longerHigh.quotes90} / 72 quotes · ${call.earlyExit.longerHigh.elapsedDays} / 95 elapsed days</dd></div>
+          ${call.earlyExit.longerHigh.ready ? `
+          <div><dt>90-day high reference (7-day median)</dt><dd>${money(call.earlyExit.longerHigh.reference)}</dd></div>
+          <div><dt>Market Price vs. 90-day high</dt><dd>${pct(-call.earlyExit.longerHigh.drop)}</dd></div>
+          <div><dt>Minimum price for 90-day Sell guard</dt><dd>${money(Math.ceil(call.earlyExit.longerHigh.reference * .90 - 1e-9))}</dd></div>` : ''}` : ''}
           ${call.low > 0 ? `<div><dt>Lowest listing vs. market</dt><dd>${pct(call.low / call.market - 1)}</dd></div>` : ''}
           ${call.evidence === 'full' ? `
           <div><dt>Typical 90-day range</dt><dd>${range(call.recentRange)}</dd></div>
           <div><dt>Typical one-year range</dt><dd>${range(call.year)}</dd></div>` : ''}
         </dl>
-        <p class="muted">The prior 30-day median excludes the latest date and needs at least 24 prior quotes. Recent high is the highest rolling seven-day median in the recent window. The 15% and 20% reference prices are informational and never trigger Sell.</p></details>` : ''}
+        <p class="muted">The prior 30-day median excludes the latest date and needs at least 24 prior quotes. The 30-day and 90-day high references are the highest rolling seven-day medians whose endpoints fall in their respective calendar windows. Each usable median needs at least four quotes. The 15% and 20% reference prices are informational and never trigger Sell.</p></details>` : ''}
       ${call.evidence === 'full' ? `
         <details class="small market-rules">
           <summary>What would change the call?</summary>
           <p><strong>Buy:</strong> ${esc(call.buyReason)} ${call.buyEligible ? `Buy at a Market Price of ${money(call.buy.price)} or less with momentum of +5% or higher. The qualifying listing range is ${range([call.buy.minListing, call.buy.maxListing])} at the latest Market Price.` : ''}</p>
           <p><strong>Original Sell path:</strong> ${esc(call.originalSellReason)} ${call.sell?.eligible ? `Sell at a Market Price of ${money(call.sell.price)} or more with momentum of −5% or lower. The qualifying listing range is ${range([call.sell.minListing, call.sell.maxListing])} at the latest Market Price.` : ''}</p>
-          <p class="muted">Original Buy and Sell eligibility excludes C and UC; R requires $1 or more; other known printed rarities qualify at any positive price. All Sell paths also require a valid recent-high reference and no more than a 5% decline from it. Alternate-art stars do not change rarity eligibility. The percentile paths keep their distinct thresholds, trend, history, and listing checks.</p>
+          <p class="muted">Original Buy and Sell eligibility excludes C and UC; R requires $1 or more; other known printed rarities qualify at any positive price. All Sell paths also require a valid 30-day high reference with no more than a 5% decline, plus a valid 90-day high reference with no more than a 10% decline. Alternate-art stars do not change rarity eligibility. The percentile paths keep their distinct thresholds, trend, history, and listing checks.</p>
         </details>` : ''}
       ${call.earlyExit ? `<details class="small market-rules"><summary>Recent-decline Sell rule</summary>
-        <p>Sell also qualifies when Market Price is at least $1 and between 3% and 5% below the highest rolling seven-day median over the last 30 calendar dates, including both boundaries, and the latest seven-day median is below the previous week’s median. It needs 35 elapsed history days, at least 24 quotes in the last 30 days, and at least four quotes in each usable seven-day window. One qualifying snapshot confirms the signal; it remains Sell only while the conditions hold.</p>
+        <p>Sell also qualifies when Market Price is at least $1 and between 3% and 5% below the highest rolling seven-day median over the last 30 calendar dates, including both boundaries, and the latest seven-day median is below the previous week’s median. It needs 35 elapsed history days, at least 24 quotes in the last 30 days, and at least four quotes in each usable seven-day window. Every Sell path additionally needs 95 elapsed history days, at least 72 actual quotes in the last 90 days, and Market Price no more than 10% below the highest rolling seven-day median over those 90 endpoint dates. Missing 90-day coverage cannot pass this guard. One qualifying snapshot confirms the signal; it remains Sell only while the conditions hold.</p>
         <p>This path uses the same printed-rarity restrictions, needs a quote from the last four UTC dates, and does not use listings, acquisition cost, vendor offers, or fees. It takes priority over Buy when both qualify. ${call.earlyExit.ready ? '' : 'This finish does not yet have enough recent history for this path.'}</p></details>` : ''}
       ${last ? `
         <details class="small market-rules">
@@ -3702,7 +3715,7 @@
           <p>Estimated net <strong data-net aria-live="polite"></strong></p>
           <p class="muted">One US Marketplace Level 1–4 sale with seller-paid shipping, before buyer tax. <a href="https://help.tcgplayer.com/hc/en-us/articles/201357836-TCGplayer-Fees" target="_blank" rel="noopener noreferrer">TCGplayer fee schedule</a></p>
         </details>` : ''}
-      <p class="small muted">Buy, Sell, and Hold use Market Price history and do not guarantee a future price. Being past the exit window does not predict a recovery. Sales volume, condition-specific quotes, and time to sell are unavailable. <a href="MARKET-BACKTEST.md" target="_blank" rel="noopener noreferrer">Earlier research</a> used different rules and does not validate this bounded exit window.</p>`;
+      <p class="small muted">Buy, Sell, and Hold use Market Price history and do not guarantee a future price. Being past the exit window does not predict a recovery. Sales volume, condition-specific quotes, and time to sell are unavailable. <a href="MARKET-BACKTEST.md" target="_blank" rel="noopener noreferrer">Earlier research</a> used different rules and does not independently validate this guarded exit window.</p>`;
     if (!last) return;
     const sale = host.querySelector('[data-sale]');
     const shipping = host.querySelector('[data-shipping]');

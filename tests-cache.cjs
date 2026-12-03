@@ -223,3 +223,17 @@ test('unavailable update timestamp marks the warm cache as saved data', async ()
   assert.equal(h.S.cards[0].id, 'old');
   assert.match(h.catalogDate(), /Refresh unavailable; using saved data/);
 });
+
+test('market summary cache rejects the prior schema or strategy before using guarded verdicts', async () => {
+  const market = require('./market-analysis');
+  const code = app.slice(app.indexOf('  function loadMarketSummary('), app.indexOf('  function summaryRow('));
+  const day = Math.floor(Date.parse(updated) / 86400000);
+  for (const [version, strategy, accepted] of [[6, 'bounded-sell-v1', false], [6, market.strategy, false],
+    [market.summaryVersion, 'bounded-sell-v1', false], [market.summaryVersion, market.strategy, true]]) {
+    const payload = { version, strategy, day, sourceUpdatedAt: updated, rows: {} };
+    const context = vm.createContext({ S: { catalogFeed: { updated } }, OQ_MARKET: market,
+      fetch: async () => ({ ok: true, json: async () => payload }) });
+    vm.runInContext('let marketSummary;\n' + code + '\nthis.loadSummary=loadMarketSummary;', context);
+    assert.equal((await context.loadSummary(day)) !== null, accepted, `schema ${version}, ${strategy}`);
+  }
+});
