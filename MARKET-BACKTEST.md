@@ -1,6 +1,21 @@
 # Card market backtest
 
-Price context shown beside a verdict does not add a new trading rule. The
+**Current correction — `bounded-sell-v1`, summary schema 6:** The recent-decline
+Sell path accepts an inclusive **3%–5%** decline, not an unbounded decline of
+at least 3%. Every Sell path, including the original percentile path, requires
+a valid recent-high reference and rejects declines beyond 5%. Once past that
+window, the verdict is Hold unless the unchanged Buy conditions qualify.
+That Hold does not predict recovery. The earlier uncapped research below does
+not validate the bounded strategy, and its frozen flags remain separated.
+
+Compact badges show one actual cause: recent-decline Sell uses its decline,
+an original percentile Sell may use a genuine gain of at least 15% versus
+the prior median, and a blocked late-exit Hold identifies the missed window.
+Other Buy/Hold badges have no extra context line. Detailed reference prices,
+15%/20% informational milestones, and percent changes appear only in the
+collapsed Price references section. No gain-only Sell path has been added.
+
+Price references do not add a new trading rule. The
 30-day median uses at least 24 distinct quotes on the 30 calendar dates before
 the latest quote, excluding the latest date. Signed median change compares
 Market Price with that baseline. Signed recent-high change compares it with
@@ -11,8 +26,9 @@ rounds up. After 20%, no arbitrary higher target is invented. A strongly
 rising card may remain Hold even above 20%. The follow-up gain study did not
 support adding a gain-only Sell path: all four tested training profiles had
 positive product-weighted median 14-day returns after their gain triggers,
-which would cut winners short. Verdict strategy remains `direct-sell-v1`;
-summary schema 5 adds context without relabeling past verdicts.
+which would cut winners short. The earlier `direct-sell-v1` strategy and
+schema 5 added uncapped exit/context data; current bounded flags are tracked
+separately without relabeling past verdicts.
 
 **Earlier rules:** The published figures below used a $10 minimum for both Buy
 and Sell. The subsequent `rarity-sell-v1` strategy applied rarity-based
@@ -21,7 +37,7 @@ eligibility only to Sell while keeping Buy at $10. The later
 Common and Uncommon are excluded, Rare must be at least $1, and other known
 printed rarities qualify at any positive Market Price. Alternate-art stars do
 not change the printed C/UC/R restrictions. These figures have not been rerun
-or relabeled as evidence for newer strategies. The current `direct-sell-v1`
+or relabeled as evidence for newer strategies. The earlier `direct-sell-v1`
 strategy preserves those percentile paths and also issues Sell after a 3%
 decline from the highest rolling seven-day median over the last 30 endpoint
 dates, with the latest weekly median below the preceding weekly median.

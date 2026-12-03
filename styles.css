@@ -1285,7 +1285,7 @@ button.binder-art { cursor: pointer; }
 .binder-values small { color: var(--ink-3); font: 500 11px/1 var(--sans); }
 .binder-values > span { white-space: nowrap; }
 .binder-card-info .market-call { width: fit-content; }
-.signal-price-context { display: grid; gap: 2px; min-width: 0; color: var(--ink-2); font: 500 11px/1.35 var(--sans); }
+.signal-price-context { display: block; min-width: 0; color: var(--ink-2); font: 500 11px/1.35 var(--sans); }
 .signal-price-context > span { overflow-wrap: normal; }
 .collection-price-context { display: block; min-width: 0; }
 .collection-price-context:empty { display: none; }
