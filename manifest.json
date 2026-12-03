@@ -10,7 +10,8 @@
   "theme_color": "#17213b",
   "categories": ["utilities", "productivity"],
   "icons": [
-    { "src": "icons/vault-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icons/vault-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    { "src": "icons/jolly-roger-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/jolly-roger-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/jolly-roger-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

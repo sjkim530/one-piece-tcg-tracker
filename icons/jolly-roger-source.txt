@@ -1,0 +1,11 @@
+Straw Hat Pirates' Jolly Roger raster source
+https://commons.wikimedia.org/wiki/File:Straw_Hat_Pirates%27_Jolly_Roger.png
+Wikimedia Commons uploader: Jasonakis123. The source page lists CC0 for this upload;
+this attribution does not assert that the underlying franchise IP is public domain.
+
+Packaging: the supplied 999x601 PNG was center-cropped to 601x601, removing
+black side padding only. No emblem artwork was redrawn. Standard and Apple
+icons use an 80% crop scale on opaque black; the separate maskable icon is
+smaller, with visible foreground (RGB maximum >80) inside a central radius
+of 38% of image width, within the required 40% maskable safe circle.
+Outputs: 192x192 and 512x512 standard PNG; 512x512 maskable PNG; 180x180 Apple PNG.

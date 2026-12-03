@@ -1,6 +1,6 @@
 /* Cache the exact app shell for offline use. Data uses HTTP revalidation. */
 const CACHE_PREFIX = 'optcg-quant-';
-const CACHE = CACHE_PREFIX + 'v43';
+const CACHE = CACHE_PREFIX + 'v44';
 // Public, content-hashed reference data survives small app-shell updates.
 const ARTWORK_CACHE = 'optcg-artwork-index-v1';
 const scope = new URL(self.registration.scope);
@@ -19,7 +19,10 @@ self.addEventListener('install', event => {
     const vision = assets.find(asset => new URL(asset.url).pathname.endsWith('/scan-vision.js'));
     if (vision) assets.push(new Request(new URL('scan-vision-worker.js' + new URL(vision.url).search, scope), { cache: 'reload' }));
     const cache = await caches.open(CACHE);
-    await cache.addAll([...assets, new URL('icons/vault-192.png', scope)]);
+    await cache.addAll([...assets, ...[
+      'manifest.json?v=3.1.0', 'icons/jolly-roger-192.png', 'icons/jolly-roger-512.png',
+      'icons/jolly-roger-maskable-512.png', 'icons/jolly-roger-apple-180.png'
+    ].map(asset => new Request(new URL(asset, scope), { cache: 'reload' }))]);
     await cache.put(indexUrl, response);
     await self.skipWaiting();
   })());
