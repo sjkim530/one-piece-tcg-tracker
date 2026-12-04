@@ -108,9 +108,13 @@ test('visible context follows exact finish asynchronously and clears on loading,
   const gallery = h.contextNode('a'), edit = h.contextNode('a'), normal = h.contextNode('b');
   const items = [h.item('a'), h.item('b', 'Normal')]; h.api.renderCollectionSignals(items);
   assert.equal(gallery.innerHTML, edit.innerHTML);
-  assert.match(gallery.innerHTML, /Decline 3\.6% from high/);
+  assert.match(gallery.innerHTML, /3\.6% below 30-day high/);
   assert.equal((gallery.innerHTML.match(/<span>/g) || []).length, 1);
   assert.doesNotMatch(gallery.innerHTML, />Gain|milestone|at \$/); assert.equal(normal.innerHTML, '');
+  h.run.signals.get(h.key('Foil')).priceContext = { ...context, recentHighChange: 0 };
+  h.api.renderCollectionSignals(items); assert.match(gallery.innerHTML, /At 30-day high/);
+  assert.doesNotMatch(gallery.innerHTML, /Decline|Gain|0\.0%/);
+  h.run.signals.get(h.key('Foil')).priceContext = context;
   h.run.signals.get(h.key('Foil')).sellPath = 'percentile';
   h.api.renderCollectionSignals(items); assert.match(gallery.innerHTML, /Gain \+18\.2% vs median/); assert.doesNotMatch(gallery.innerHTML, /Decline|milestone/);
   h.run.signals.get(h.key('Foil')).priceContext = { ...context, milestone: 0, nextPrice: 1150, gain: .1 };

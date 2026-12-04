@@ -3,8 +3,8 @@ const OQ_MARKET = (() => {
   'use strict';
 
   const defaultShipping = 500;
-  const summaryVersion = 7;
-  const strategy = 'bounded-sell-90d-v1';
+  const summaryVersion = 8;
+  const strategy = 'near-high-sell-90d-v1';
   const earlyExitConfirmations = 1;
   const tradeRarities = new Set(['R', 'SR', 'SEC', 'SP', 'TR', 'L', 'PR', 'DON']);
 
@@ -63,11 +63,12 @@ const OQ_MARKET = (() => {
       const drop = reference > 0 && market > 0 ? 1 - market / reference : null;
       const weekMomentum = priorMedian > 0 && currentMedian != null ? currentMedian / priorMedian - 1 : null;
       const withinCap = ready && market >= reference * .95 - 1e-9;
-      const inWindow = withinCap && market <= reference * .97 + 1e-9;
+      const inWindow = withinCap && market <= reference + 1e-9;
+      const trendMet = ready && currentMedian <= priorMedian * 1.02 + 1e-9;
       return { ready, market, currentMedian, priorMedian, quotes30, reference, referenceDay, drop, weekMomentum,
-        withinCap, inWindow, outsideWindow: ready && !withinCap,
+        withinCap, inWindow, trendMet, outsideWindow: ready && !withinCap,
         elapsedDays: Number.isFinite(first) ? end - first : 0,
-        matched: inWindow && market >= 100 && currentMedian < priorMedian };
+        matched: inWindow && market >= 100 && trendMet };
     };
     const latest = at(day);
     let reference90 = null, reference90Day = null;
@@ -86,14 +87,16 @@ const OQ_MARKET = (() => {
       if (!(endpoint === day ? latest : at(endpoint)).matched) break;
       confirmations++;
     }
-    return { ...latest, longerHigh, eligible: policy.sellEligible && latest.market >= 100, threshold: .03, maximumDrop: .05,
+    return { ...latest, longerHigh, eligible: policy.sellEligible && latest.market >= 100, threshold: 0, maximumDrop: .05, maximumWeekMomentum: .02,
       confirmations, requiredConfirmations: earlyExitConfirmations,
       confirmed: policy.sellEligible && latest.matched && longerHigh.withinCap && confirmations >= earlyExitConfirmations,
       triggered: policy.sellEligible && latest.matched && longerHigh.withinCap && confirmations >= earlyExitConfirmations };
   }
 
   function recentExitReason(exit) {
-    return `Sell: the market is weakening within the 3–5% exit window. Market Price is ${(exit.drop * 100).toFixed(1)}% below its recent high reference, and the latest weekly median is below the previous week’s median.`;
+    const position = Math.abs(exit.drop) < 1e-12 ? 'at its 30-day high reference'
+      : `${(exit.drop * 100).toFixed(1)}% below its 30-day high reference`;
+    return `Sell: Market Price is ${position}, within your 0–5% exit range.`;
   }
 
   const pastExitReason = exit => `Hold: already ${(exit.drop * 100).toFixed(1)}% below recent high, outside the 5% exit window.`;
@@ -178,7 +181,7 @@ const OQ_MARKET = (() => {
     const earlyExit = recentExit(points, day, policy);
     const longerHigh = earlyExit.longerHigh;
     const context = priceContext(points, day, market, earlyExit);
-    const recentSellBlocked = policy.sellEligible && earlyExit.outsideWindow && market >= 100 && earlyExit.currentMedian < earlyExit.priorMedian;
+    const recentSellBlocked = policy.sellEligible && earlyExit.outsideWindow && market >= 100 && earlyExit.trendMet;
     const longSellBlocked = policy.sellEligible && earlyExit.matched && longerHigh.ready && !longerHigh.withinCap;
 
     const history = [];
@@ -215,7 +218,7 @@ const OQ_MARKET = (() => {
       const first = percentile(horizon === 30 ? prior : twoWeeksAgo, .5);
       const momentum = percentile(recent, .5) / first - 1;
       let reason = 'Recent prices are steady. Keep the card or wait for a better entry while the price history builds.';
-      if (!(low > 0)) reason = 'Hold: keep the card or wait for a better entry. The recent-decline Sell conditions are not met, and the longer-term rule lacks a current lowest listing.';
+      if (!(low > 0)) reason = 'Hold: keep the card or wait for a better entry. The near-high Sell conditions are not met, and the longer-term rule lacks a current lowest listing.';
       else if (momentum >= .05) reason = 'Recent prices are rising. If you already own it, keep it for now. If you’re buying, wait for a pullback or more price history.';
       else if (momentum <= -.05) reason = 'Hold: keep the card for now and wait for prices to stabilize before buying. The Sell conditions are not met.';
       if (recentSellBlocked) reason = pastExitReason(earlyExit);
@@ -269,7 +272,7 @@ const OQ_MARKET = (() => {
     } else if (buyEligible && buy.priceMet && buy.trendMet) {
       reason = 'Hold: keep the card or wait to buy. The price and rebound qualify, but the lowest listing is outside the Buy range.';
     } else if (sellEligible && sell.priceMet && sell.trendMet) {
-      reason = 'Hold: keep the card for now. The original Sell price and trend qualify, but the listing is outside its range and the recent-decline Sell conditions are not met.';
+      reason = 'Hold: keep the card for now. The original Sell price and trend qualify, but the listing is outside its range and the near-high Sell conditions are not met.';
     } else if (buyEligible && buy.priceMet) {
       reason = 'Wait for an entry. The card is cheap relative to its history. Look for a sustained rebound and a qualifying listing before buying.';
     } else if (sellEligible && sell.priceMet) {

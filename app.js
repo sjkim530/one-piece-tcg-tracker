@@ -6,7 +6,7 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '3.14.0';
+  const APP_VERSION = '3.15.0';
 
   const $  = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
@@ -1773,12 +1773,12 @@
       if (report.version !== 2 || report.strategy !== OQ_MARKET.strategy || !Array.isArray(report.results)) throw new Error('Unknown report format');
       if (scannerRun !== run) return;
       if (!report.trackedDays) {
-        host.textContent = 'Forward tracking for the bounded Sell rule with the 90-day high guard starts with the next daily snapshot. Earlier strategies are excluded.';
+        host.textContent = 'Forward tracking for the near-high Sell rule with the 90-day high guard starts with the next daily snapshot. Earlier strategies are excluded.';
         return;
       }
       const pct = value => value == null ? '—' : E.pct(value, 1);
       const stamp = Math.floor(Date.parse(report.sourceUpdatedAt) / 86400000);
-      host.innerHTML = `<p>Current bounded Sell strategy with 90-day high guard · Tracking since ${esc(OQ_HISTORY.dateLabel(report.start))} ·
+      host.innerHTML = `<p>Current near-high Sell strategy with 90-day high guard · Tracking since ${esc(OQ_HISTORY.dateLabel(report.start))} ·
         ${Number(report.trackedDays)} of ${stamp - Number(report.start) + 1} UTC dates recorded ·
         Report through ${esc(OQ_HISTORY.dateLabel(stamp))}.
         ${Number(report.legacyDays) || 0} earlier-rule dates excluded.</p>` +
@@ -1808,8 +1808,9 @@
     let reference = '';
     if (analysis.call === 'Sell Now') {
       if (analysis.sellPath === 'recent-decline' && Number.isFinite(context.recentHighChange)) {
-        reason = `Decline ${Math.abs(context.recentHighChange * 100).toFixed(1)}% from high`;
-        reference = 'Market Price decline from the highest rolling seven-day median over the last 30 endpoint dates.';
+        reason = Math.abs(context.recentHighChange) < 1e-12 ? 'At 30-day high'
+          : `${Math.abs(context.recentHighChange * 100).toFixed(1)}% below 30-day high`;
+        reference = 'Market Price is within 0–5% below the highest rolling seven-day median over the last 30 endpoint dates. This is a historical exit-price rule, not a prediction of a decline.';
       } else if (analysis.sellPath === 'percentile') {
         reason = Number.isFinite(context.gain) && context.gain >= .15 - 1e-12 && context.milestone >= 15
           ? `Gain ${signed(context.gain)} vs median` : 'High historical price';
@@ -1834,7 +1835,7 @@
       .filter(reason => reason && !analysis.reason.includes(reason) && !(guardedHold && reason === analysis.sellReason)) : [];
     const note = `<span class="small muted">${analysis.evidence === 'limited' ? '<strong>Limited evidence.</strong> ' : ''}${esc(analysis.reason)}</span>` +
       exclusions.map(reason => `<span class="small muted">${esc(reason)}</span>`).join('') +
-      (analysis.call === 'Hold' && !guardedHold && analysis.earlyExit?.eligible && !analysis.earlyExit.outsideWindow ? '<span class="small muted">For eligible printed rarities, Sell can also qualify at $1+ within a 3–5% decline from the recent high reference, with a weakening weekly trend and enough history. Every Sell path also requires enough 90-day history and a price within 10% of that high reference.</span>' : '');
+      (analysis.call === 'Hold' && !guardedHold && analysis.earlyExit?.eligible && !analysis.earlyExit.outsideWindow ? '<span class="small muted">For eligible printed rarities, Sell can also qualify at $1+ within 0–5% below the 30-day high reference, with a weekly median rise of at most 2% and enough history. Flat and falling weekly medians also qualify. Every Sell path requires enough 90-day history and a price within 10% of that high reference.</span>' : '');
     if (guardedHold || !analysis.eligible || analysis.call !== 'Hold') return note;
     const money = cents => E.money(cents / 100, 2);
     const listRange = rule => `${money(rule.minListing)}–${money(rule.maxListing)} at this Market Price`;
@@ -3702,8 +3703,9 @@
           <p><strong>Original Sell path:</strong> ${esc(call.originalSellReason)} ${call.sell?.eligible ? `Sell at a Market Price of ${money(call.sell.price)} or more with momentum of −5% or lower. The qualifying listing range is ${range([call.sell.minListing, call.sell.maxListing])} at the latest Market Price.` : ''}</p>
           <p class="muted">Original Buy and Sell eligibility excludes C and UC; R requires $1 or more; other known printed rarities qualify at any positive price. All Sell paths also require a valid 30-day high reference with no more than a 5% decline, plus a valid 90-day high reference with no more than a 10% decline. Alternate-art stars do not change rarity eligibility. The percentile paths keep their distinct thresholds, trend, history, and listing checks.</p>
         </details>` : ''}
-      ${call.earlyExit ? `<details class="small market-rules"><summary>Recent-decline Sell rule</summary>
-        <p>Sell also qualifies when Market Price is at least $1 and between 3% and 5% below the highest rolling seven-day median over the last 30 calendar dates, including both boundaries, and the latest seven-day median is below the previous week’s median. It needs 35 elapsed history days, at least 24 quotes in the last 30 days, and at least four quotes in each usable seven-day window. Every Sell path additionally needs 95 elapsed history days, at least 72 actual quotes in the last 90 days, and Market Price no more than 10% below the highest rolling seven-day median over those 90 endpoint dates. Missing 90-day coverage cannot pass this guard. One qualifying snapshot confirms the signal; it remains Sell only while the conditions hold.</p>
+      ${call.earlyExit ? `<details class="small market-rules"><summary>Near-high Sell rule</summary>
+        <p>Sell also qualifies when Market Price is at least $1 and within 0–5% below the highest rolling seven-day median over the last 30 calendar dates, including both boundaries. A price above that reference does not qualify for this path. The latest seven-day median may be flat, falling, or up to 2% above the previous week’s median. It needs 35 elapsed history days, at least 24 quotes in the last 30 days, and at least four quotes in each usable seven-day window. Every Sell path additionally needs 95 elapsed history days, at least 72 actual quotes in the last 90 days, and Market Price no more than 10% below the highest rolling seven-day median over those 90 endpoint dates. Missing 90-day coverage cannot pass this guard. One qualifying snapshot confirms the signal; it remains Sell only while the conditions hold.</p>
+        <p>This rule reflects a preference to sell near historical highs while tolerating a small weekly rise. Flat or rising prices are not described as weakening, and Sell does not predict an imminent decline. The 15% and 20% median milestones remain informational.</p>
         <p>This path uses the same printed-rarity restrictions, needs a quote from the last four UTC dates, and does not use listings, acquisition cost, vendor offers, or fees. It takes priority over Buy when both qualify. ${call.earlyExit.ready ? '' : 'This finish does not yet have enough recent history for this path.'}</p></details>` : ''}
       ${last ? `
         <details class="small market-rules">

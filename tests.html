@@ -876,7 +876,7 @@
     eq(OQ_MARKET.analyze(rising, 35, 'SR').call, 'Hold');
     eq(OQ_MARKET.analyze(rising, 35, 'SR').priceContext.milestone, 20);
   });
-  it('says Sell on a confirmed recent decline without six months of history or a listing', () => {
+  it('says Sell near the recent high with flat or slightly rising weekly medians and no listing', () => {
     const points = Array.from({ length: 96 }, (_, day) => [day, day >= 92 ? 9700 : 10000, null]);
     const verdict = OQ_MARKET.analyze(points, 95, 'SR');
     eq([verdict.call, verdict.evidence, verdict.sellPath], ['Sell Now', 'recent', 'recent-decline']);
@@ -884,6 +884,10 @@
     eq(OQ_MARKET.analyze(points.slice(1), 95, 'SR').call, 'Hold');
     eq(OQ_MARKET.analyze(points.map(point => [point[0], point[1] === 9700 ? 9500 : 10000, null]), 95, 'SR').call, 'Sell Now');
     eq(OQ_MARKET.analyze(points.map(point => [point[0], point[1] === 9700 ? 9499 : 10000, null]), 95, 'SR').call, 'Hold');
+    eq(OQ_MARKET.analyze(points.map(point => [point[0], 10000, null]), 95, 'SR').call, 'Sell Now');
+    const rising = Array.from({ length: 96 }, (_, day) => [day, day >= 89 ? 10200 : day >= 82 ? 10000 : 10400, null]);
+    eq(OQ_MARKET.analyze(rising, 95, 'SR').call, 'Sell Now');
+    eq(OQ_MARKET.analyze(rising.map(point => [point[0], point[1] === 10200 ? 10201 : point[1], null]), 95, 'SR').call, 'Hold');
   });
   it('uses the same printed rarity and price eligibility for Buy and Sell', () => {
     const prices = amount => Array.from({ length: 201 }, (_, day) => [day,

@@ -1,6 +1,29 @@
 # Card market backtest
 
-**Current strategy — `bounded-sell-90d-v1`, summary schema 7 (3.14.0):** Every
+**Current strategy — `near-high-sell-90d-v1`, summary schema 8 (3.15.0):** The
+near-high Sell path accepts Market Price at or below the 30-day high reference
+and no more than 5% below it, inclusive. Its latest weekly median can be
+falling, flat, or up to 2% above the prior weekly median. Every Sell path still
+needs the 90-day high guard described below. The near-high path keeps the $1
+minimum, printed-rarity restrictions, quote freshness, and history coverage.
+Buy conditions and the original percentile Sell conditions are unchanged;
+the near-high path retains priority when Buy also qualifies.
+
+This change reflects the user's preference for an acceptable historical exit
+price without needing to predict a further decline. It is not the threshold
+with the strongest predictive evidence. In the Dec3 private weekly-anchor
+study, the training marginal 0–3% decline group with falling weekly medians
+declined further after 14 days in 66.17% of observations. The marginal
+positive weekly-growth group above 1% through 2% declined in only 35.83%,
+and 21.44% rebounded at least 5%; its equal-product median forward return was
+positive 0.68%. Flat weekly observations also showed weak decline prediction,
+including 1,601 observations with flat recent prices. These groups are allowed
+for the stated exit-price preference, not labeled weakening or proven optimal.
+Retrospective validation was already inspected and is not untouched research.
+The 15%/20% gain milestones remain informational, never automatic Sell rules.
+The strategy and schema change keep earlier frozen verdicts separate.
+
+**Previous strategy — `bounded-sell-90d-v1`, summary schema 7 (3.14.0):** Every
 Sell path must also pass a longer-term high guard. Its reference is the highest
 rolling seven-day median with an endpoint on the latest 90 calendar dates,
 including the latest date. Each usable median needs four actual quotes. The

@@ -68,7 +68,7 @@ test('printed rarity uses canonical SP/TR overrides while starred C/UC/R keep ba
 });
 
 test('sub-$10 Buy uses the same rarity policy as Sell, including the exact R $1 boundary', () => {
-  assert.equal(market.strategy, 'bounded-sell-90d-v1');
+  assert.equal(market.strategy, 'near-high-sell-90d-v1');
   assert.equal(market.analyze(buySeries(99), today, 'R').call, 'Hold');
   assert.equal(market.analyze(buySeries(100), today, 'R').call, 'Buy Now');
   for (const rarity of ['SR', 'SEC', 'SP', 'TR', 'L', 'PR', 'DON']) {
@@ -127,7 +127,7 @@ test('recent Sell confirms on one snapshot at exactly 3% with 95 elapsed days an
   assert.equal(result.earlyExit.requiredConfirmations, 1); assert.equal(result.earlyExit.reference, 10000);
   assert.equal(result.earlyExit.currentMedian, 9700); assert.equal(result.earlyExit.priorMedian, 10000);
   assert.equal(result.earlyExit.elapsedDays, 95); assert.equal(result.low, null);
-  assert.equal(market.analyze(earlySeries(9701), today, 'SR').call, 'Hold');
+  assert.equal(market.analyze(earlySeries(9701), today, 'SR').call, 'Sell Now');
   assert.equal(market.analyze(earlySeries(9700, 35), today, 'SR').call, 'Hold');
   assert.equal(market.analyze(points, today + 3, 'SR').call, 'Sell Now');
   assert.equal(market.analyze(points, today + 4, 'SR').call, 'Insufficient data');
@@ -147,9 +147,9 @@ test('recent Sell uses calendar windows, quote coverage and valid weekly medians
     assert.notEqual(market.analyze(missingWeek, today, 'SR').call, 'Sell Now');
   }
   const outlier = points.map((point, i) => [point[0], i === points.length - 1 ? 9700 : 10000, null]);
-  assert.equal(market.analyze(outlier, today, 'SR').call, 'Hold');
+  assert.equal(market.analyze(outlier, today, 'SR').call, 'Sell Now');
   const rawSpike = earlySeries(9800).map((point, i) => [point[0], i === 15 ? 20000 : point[1], null]);
-  assert.equal(market.analyze(rawSpike, today, 'SR').call, 'Hold');
+  assert.equal(market.analyze(rawSpike, today, 'SR').call, 'Sell Now');
 });
 
 test('recent Sell is causal, ignores expired references and keeps its own $1 floor', () => {
@@ -180,11 +180,12 @@ test('recent Sell takes priority over a simultaneously qualified original Buy an
   assert.doesNotMatch(result.sellReason, /need distinct/);
 });
 
-test('inclusive 3–5% window rejects 5.01% and every larger drop', () => {
-  for (const [price, call] of [[9700, 'Sell Now'], [9500, 'Sell Now'], [9499, 'Hold'], [5510, 'Hold']]) {
-    const result = market.analyze(earlySeries(price), today, 'SR');
+test('inclusive 0–5% window rejects prices above the high, 5.01% and every larger drop', () => {
+  for (const [price, call] of [[10000, 'Sell Now'], [10001, 'Hold'], [9700, 'Sell Now'], [9500, 'Sell Now'], [9499, 'Hold'], [5510, 'Hold']]) {
+    const points = price > 10000 ? earlySeries(10000).map(p => [p[0], p[0] === today ? price : p[1], p[2]]) : earlySeries(price);
+    const result = market.analyze(points, today, 'SR');
     assert.equal(result.call, call); assert.equal(result.earlyExit.confirmed, call === 'Sell Now');
-    if (call === 'Hold') { assert.equal(result.sellBlockedByWindow, true); assert.match(result.reason, /outside the 5% exit window/); }
+    if (price < 9500) { assert.equal(result.sellBlockedByWindow, true); assert.match(result.reason, /outside the 5% exit window/); }
   }
 });
 
@@ -279,7 +280,7 @@ function guardedSeries(price = 9000, high = 10000, recent = 9300, length = 121) 
 
 test('90-day Sell guard includes exactly 10% and rejects 10.01% without disabling Buy', () => {
   const at = market.analyze(guardedSeries(), today, 'SR');
-  assert.equal(market.summaryVersion, 7); assert.equal(market.strategy, 'bounded-sell-90d-v1');
+  assert.equal(market.summaryVersion, 8); assert.equal(market.strategy, 'near-high-sell-90d-v1');
   assert.equal(at.call, 'Sell Now'); assert.equal(at.earlyExit.longerHigh.reference, 10000);
   assert.equal(at.earlyExit.longerHigh.withinCap, true);
   const beyond = market.analyze(guardedSeries(8999), today, 'SR');
@@ -350,6 +351,48 @@ test('blocked scanner cards show a single correct guard reason, not extra near-t
   }
 });
 
+function weeklySeries(current = 10200, prior = 10000, reference = 10400) {
+  return Array.from({ length: 96 }, (_, i) => [today - 95 + i, i >= 89 ? current : i >= 82 ? prior : reference, null]);
+}
+
+test('near-high Sell allows falling, flat and exactly +2% weekly medians, but rejects +2.01%', () => {
+  for (const [current, prior, reference, expected] of [[10200, 10000, 10400, 'Sell Now'],
+    [10201, 10000, 10400, 'Hold'], [10000, 10000, 10000, 'Sell Now'], [9800, 10000, 10000, 'Sell Now']]) {
+    const result = market.analyze(weeklySeries(current, prior, reference), today, 'SR');
+    assert.equal(result.call, expected); assert.equal(result.earlyExit.trendMet, expected === 'Sell Now');
+    if (expected === 'Sell Now') assert.doesNotMatch(result.reason, /weakening|turned down|predict.*decline/);
+  }
+  const flat = market.analyze(earlySeries(10000), today, 'SR');
+  assert.equal(flat.earlyExit.threshold, 0); assert.equal(flat.earlyExit.maximumWeekMomentum, .02);
+  assert.match(flat.reason, /at its 30-day high reference/);
+  const late = market.analyze(weeklySeries(9180, 9000, 10400), today, 'SR');
+  assert.equal(late.earlyExit.trendMet, true); assert.equal(late.call, 'Hold');
+  assert.equal(late.sellBlockedByWindow, true); assert.match(late.reason, /outside the 5% exit window/);
+});
+
+test('near-high Sell intentionally takes priority over a valid Buy even at zero drawdown', () => {
+  const points = Array.from({ length: 201 }, (_, i) => [today - 200 + i,
+    i >= 174 ? 1000 : i >= 167 ? 800 : 1000 + i % 40, 900]);
+  const result = market.analyze(points, today, 'SR');
+  assert.equal(result.buy.eligible && result.buy.priceMet && result.buy.trendMet && result.buy.listingMet, true);
+  assert.equal(result.call, 'Sell Now'); assert.equal(result.sellPath, 'recent-decline');
+  assert.equal(result.earlyExit.drop, 0); assert.equal(result.earlyExit.weekMomentum, 0);
+});
+
+test('Issho observed December 3 prices and explicit December 2 screenshot append qualify at +1.626%', () => {
+  // Actual Sep–Dec3 quotes, relative dates preserve the missing Dec2 archive quote.
+  const prices = [4009,4037,4018,4030,4030,4030,4030,4030,4028,4033,4039,4039,4039,4028,4028,4028,4028,4010,4010,4010,4010,4025,4059,4059,4063,4063,4063,4063,4046,4008,4008,4008,4008,4008,4008,4008,4008,4008,3981,3998,3971,3924,3924,3963,3973,3991,3991,4005,4005,4021,4021,4021,4021,4021,4008,4008,4008,3997,3994,3994,3959,3953,3949,3949,3949,3949,3949,3949,3945,3971,3971,3971,3967,3967,3956,3956,3926,3883,3883,3883,3883,3883,3883,3883,3870,3888,3856,3856,3875,3875,3875,3882,3938,3938,3941,3941];
+  const points = prices.map((price, i) => [today - 96 + i + (i === prices.length - 1 ? 1 : 0), price, 3750]);
+  const screenshot = [...points.filter(p => p[0] <= today - 2), [today - 1, 3941, 3750]];
+  for (const [series, day] of [[points, today], [screenshot, today - 1]]) {
+    const result = market.analyze(series, day, 'SR');
+    assert.equal(result.call, 'Sell Now'); assert.equal(result.earlyExit.reference, 3967);
+    assert.equal(result.earlyExit.longerHigh.reference, 4063);
+    assert.ok(Math.abs(result.earlyExit.weekMomentum - .01625806451612899) < 1e-12);
+    assert.doesNotMatch(result.reason, /weakening|turned down/); assert.match(result.reason, /0\.7% below/);
+  }
+});
+
 function fixture() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'optcg-market-'));
   for (const file of ['market-analysis.js', 'build-market-summary.cjs', 'track-market-signals.cjs']) fs.copyFileSync(path.join(__dirname, file), path.join(dir, file));
@@ -395,7 +438,7 @@ test('new tracker flags follow rarity policy and old same-day snapshots stay byt
     assert.deepEqual(snapshot.calls.map(row => row.key).sort(), ['1:Foil', '2:Foil', '6:Foil', '7:Foil']);
     const report = JSON.parse(fs.readFileSync(path.join(f.dir, 'signal-performance.json')));
     assert.equal(report.version, 2); assert.equal(report.strategy, market.strategy); assert.equal(report.trackedDays, 1);
-    for (const strategy of [undefined, 'rarity-sell-v1', 'rarity-trades-v1', 'direct-sell-v1', 'bounded-sell-v1']) {
+    for (const strategy of [undefined, 'rarity-sell-v1', 'rarity-trades-v1', 'direct-sell-v1', 'bounded-sell-v1', 'bounded-sell-90d-v1']) {
       const old = JSON.stringify({ version: 1, strategy, day: today, calls: [{ key: '3:Foil', call: 'Sell Now' }], peers: {} });
       fs.writeFileSync(file, old); f.run('track-market-signals.cjs');
       assert.equal(fs.readFileSync(file, 'utf8'), old);
