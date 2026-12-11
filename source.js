@@ -169,6 +169,7 @@ window.SRC = (function () {
     if (don) {
       return {
         id: row.productId,
+        groupId: set.group == null ? undefined : String(set.group),
         card_name: row.name,
         card_set_id: row.extNumber || row.productId,
         set_id: set.id,
@@ -199,6 +200,7 @@ window.SRC = (function () {
       // key because card_set_id collided 723 times, card_image_id 41 times, and
       // set+image still collided 28 times. All of that goes away here.
       id: row.productId,
+      groupId: set.group == null ? undefined : String(set.group),
       card_name: row.name,
       card_set_id: row.extNumber,
       set_id: set.id,
@@ -239,6 +241,7 @@ window.SRC = (function () {
   function toProduct(row, set) {
     return {
       id: row.productId,
+      groupId: set.group == null ? undefined : String(set.group),
       name: row.name,
       set_id: set.id,
       image: bigImage(row.imageUrl),
@@ -287,16 +290,18 @@ window.SRC = (function () {
      is the safe direction: it stays searchable and collectable, it just does
      not contribute to any set's pull odds. */
   function classifyGroup(group, boosterSets) {
+    const catalog = { catalogName: group.name, abbreviation: (group.abbreviation || '').trim(),
+      publishedOn: /^\d{4}-\d{2}-\d{2}/.test(group.publishedOn || '') ? group.publishedOn.slice(0, 10) : '' };
     const booster = boosterSets.find(s => s.group === group.groupId);
     if (booster) {
-      return Object.assign({}, booster, { kind: 'booster', origin: undefined });
+      return Object.assign({}, booster, catalog, { kind: 'booster', origin: undefined });
     }
 
     const abbr = (group.abbreviation || '').trim();
     const newBooster = abbr.match(/^(OP|EB|PRB)-?(\d{2})$/i);
     if (newBooster) {
       const id = newBooster[1].toUpperCase() + '-' + newBooster[2];
-      return { id, group: group.groupId, name: group.name, short: abbr,
+      return { ...catalog, id, group: group.groupId, name: group.name, short: abbr,
         kind: 'booster', catalogOnly: true };
     }
 
@@ -305,11 +310,11 @@ window.SRC = (function () {
     const st = abbr.match(/^ST-?(\d{1,2})/);
     if (st) {
       const id = 'ST-' + st[1].padStart(2, '0');
-      return { id, group: group.groupId, name: group.name, short: id,
+      return { ...catalog, id, group: group.groupId, name: group.name, short: id,
                kind: 'deck', origin: abbr };
     }
 
-    return { id: PROMO_SET, group: group.groupId, name: group.name,
+    return { ...catalog, id: PROMO_SET, group: group.groupId, name: group.name,
              short: abbr || group.name, kind: 'promo', origin: abbr || group.name };
   }
 
@@ -392,7 +397,7 @@ window.SRC = (function () {
 
     const cards = [], products = [], failed = [];
     for (const r of results) {
-      if (!r.ok) failed.push({ set: r.set.id, error: r.error });
+      if (!r.ok) failed.push({ set: r.set.id, group: String(r.set.group), error: r.error });
       cards.push.apply(cards, r.cards);
       products.push.apply(products, r.products);
     }

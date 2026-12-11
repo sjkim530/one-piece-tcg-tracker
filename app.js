@@ -6,7 +6,8 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '3.15.0';
+  const APP_VERSION = '4.0.0';
+  const NAV = OQ_NAV;
 
   const $  = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
@@ -72,7 +73,8 @@
     cards: [],
     bySet: {},
     byKey: {},                       // cardKey -> card, for collection lookups
-    tab: 'catalog',
+    tab: 'library',
+    libraryCategory: 'Main', catalogGroups: [], catalogScope: null, catalogReturn: 'library',
     boxes:  load(KEY.boxes, {}),     // setId -> user box price (Set Explorer only)
     perCase: load(KEY.perCase, {}),  // setId -> boxes per case, when it is not 12
     rates:    load(KEY.rates, {}),     // profile -> { perBox, packsPerBox }
@@ -354,7 +356,7 @@
      Everything still needed is rebuilt on read, so the rest of the app never
      learns this happened. */
   const IMG_BASE = 'https://tcgplayer-cdn.tcgplayer.com/product/';
-  const CATALOG_SCHEMA = 4;
+  const CATALOG_SCHEMA = 5;
 
   function slimCard(c) {
     const o = Object.assign({}, c);
@@ -381,7 +383,7 @@
     // Schemas 2 and 3 have usable card identities, but need an online rebuild
     // for current set classification and names. Never borrow another source.
     return cached && Array.isArray(cached.rows) && cached.rows.length &&
-      cached.feed?.source === SRC.base() && [2, 3, CATALOG_SCHEMA].includes(cached.feed.schema)
+      cached.feed?.source === SRC.base() && [2, 3, 4, CATALOG_SCHEMA].includes(cached.feed.schema)
       ? cached : null;
   }
 
@@ -397,7 +399,7 @@
 
   async function fetchCards(force) {
     const cached = cachedCatalog();
-    if (!force && cached?.feed.schema === CATALOG_SCHEMA) return useCachedCards(cached, false);
+    if (!force && [4, CATALOG_SCHEMA].includes(cached?.feed.schema)) return useCachedCards(cached, cached.feed.schema !== CATALOG_SCHEMA);
     // v2: one CSV per set from TCGCSV, through the Worker. source.js does the
     // parsing and shaping; this function only decides what to keep and when.
     //
@@ -450,18 +452,21 @@
         ? { rows: S.cards, products: S.products, feed: S.catalogFeed } : cachedCatalog();
       // Older catalogs can misclassify a future booster as PROMO. Until a
       // complete refresh, its old namespace cannot identify which group failed.
-      migrationPending = [2, 3].includes(previous?.feed?.schema) || !!previous?.feed?.migrationPending;
+      migrationPending = [2, 3, 4].includes(previous?.feed?.schema) || !!previous?.feed?.migrationPending;
       const failedSets = new Set(failed.map(f => f.set));
+      const failedGroups = new Set(failed.filter(f => f.group != null).map(f => String(f.group)));
+      const keepSaved = row => migrationPending || (row.groupId != null && failedGroups.size
+        ? failedGroups.has(String(row.groupId)) : failedSets.has(row.set_id));
       const cardKeys = new Set(cards.map(E.cardKey));
       const productIds = new Set(products.map(p => String(p.id)));
       for (const card of previous?.rows || []) {
-        if ((migrationPending || failedSets.has(card.set_id)) && !cardKeys.has(E.cardKey(card))) {
+        if (keepSaved(card) && !cardKeys.has(E.cardKey(card))) {
           cards.push(fatCard({ ...card }));
           cardKeys.add(E.cardKey(card));
         }
       }
       for (const product of previous?.products || []) {
-        if ((migrationPending || failedSets.has(product.set_id)) && !productIds.has(String(product.id))) {
+        if (keepSaved(product) && !productIds.has(String(product.id))) {
           products.push(product);
           productIds.add(String(product.id));
         }
@@ -469,7 +474,10 @@
     }
 
     const at = new Date().toISOString();
-    const feed = { updated, mock, source, schema: CATALOG_SCHEMA, partial: !complete, migrationPending };
+    const groups = sets.map(set => ({ group: String(set.group), setId: set.id, name: set.catalogName || set.name,
+      short: set.short, abbreviation: set.abbreviation || set.short, kind: set.kind, publishedOn: set.publishedOn || '',
+      failed: failed.some(row => row.group != null ? String(row.group) === String(set.group) : row.set === set.id) }));
+    const feed = { updated, mock, source, schema: CATALOG_SCHEMA, partial: !complete, migrationPending, groups };
     if (complete) save(KEY.cards, { at, rows: cards.map(slimCard), products, feed });
     applyCards(cards, at, products, feed);
     if (complete) saveDailyPrices(feed, cards, products);
@@ -487,6 +495,7 @@
   function applyCards(rows, at, products, feed) {
     S.fetchedAt = at;
     S.catalogFeed = feed;
+    S.catalogGroups = feed?.groups || [];
     S.bySet = {};
     S.byKey = {};
     // Dedupe is kept even though productId is unique, because it costs nothing
@@ -3438,6 +3447,46 @@
     if (options.some(([id]) => String(id) === value)) select.value = value;
   }
 
+  function renderLibrary() {
+    const rows = NAV.libraryRows(S.cards, S.catalogGroups, S.products);
+    const category = NAV.categories.includes(S.libraryCategory) ? S.libraryCategory : 'Main';
+    $$('#library-categories button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.category === category)));
+    const shown = rows.filter(row => row.category === category);
+    $('#library-status').textContent = `${shown.length} ${shown.length === 1 ? 'set' : 'sets'} · ${shown.reduce((n, row) => n + row.cardCount, 0).toLocaleString()} card listings`;
+    $('#library-list').innerHTML = shown.map(row => {
+      const status = row.failed ? row.cardCount ? ' · Saved cards · Refresh unavailable' : ' · Could not load this set' : row.saved ? ' · Saved grouping' : '';
+      const counts = row.failed && !row.cardCount ? 'Card listings unavailable' : `${row.cardCount.toLocaleString()} card ${row.cardCount === 1 ? 'listing' : 'listings'}`;
+      return `<button class="library-row" type="button" data-library-group="${esc(row.key)}"${row.cardCount ? '' : ' disabled'}>
+        <span class="library-code" aria-hidden="true">${esc(row.code)}</span>
+        <span class="library-row-body"><strong>${esc(row.name)}</strong><span>${esc(row.code)} · ${esc(row.category)}</span>
+        <small>${counts}${row.productCount ? ` · ${row.productCount} sealed listings` : ''}${esc(status)}${!row.failed && !row.cardCount && row.productCount ? ' · Sealed products only; no cards to browse' : ''}</small></span>
+        <span class="library-chevron" aria-hidden="true">${row.cardCount ? '›' : '—'}</span></button>`;
+    }).join('') || '<p class="library-empty">No sets in this category are available in the loaded catalog.</p>';
+    $('#library-note').textContent = rows.some(row => row.saved)
+      ? 'Saved groupings are shown while exact catalog groups refresh. Your cards and collection remain available in Search.'
+      : S.catalogFeed?.partial ? 'Some sets could not refresh. Saved listings are marked; unavailable groups are not counted as complete.'
+      : S.catalogFeed?.stale ? 'Using saved catalog data. Refresh is currently unavailable.' : 'Counts reflect the loaded catalog, including alternate artwork. They are not collection completion.';
+  }
+
+  function openLibraryGroup(key) {
+    const row = NAV.libraryRows(S.cards, S.catalogGroups, S.products).find(row => row.key === key);
+    if (!row?.cardCount) return;
+    S.catalogScope = key; S.catalogScopeInfo = row; S.catalogReturn = 'library';
+    $('#catalog-query').value = '';
+    for (const filter of catalogFilters) $('#catalog-' + filter).value = '';
+    switchTab('catalog');
+    $('#catalog-set').value = 'scope:' + key;
+    catalogLimit = CATALOG_PAGE; renderCatalogResults();
+  }
+
+  function openCatalogSearch() {
+    S.catalogReturn = S.tab === 'catalog' ? S.catalogReturn : S.tab;
+    S.catalogScope = null;
+    $('#catalog-set').value = '';
+    switchTab('catalog');
+    $('#catalog-query').focus({ preventScroll: true });
+  }
+
   function renderCatalog() {
     const sets = browseSets();
     const setLabels = new Map(sets.map(set => [set.id, set.name]));
@@ -3456,7 +3505,10 @@
     }
     const distinct = values => [...new Set(values.filter(Boolean))].sort().map(value => [value, value]);
     const rows = S.catalogIndex;
-    catalogOptions($('#catalog-set'), [['', 'All sets'], ...sets.map(set => [set.id, set.short + ' · ' + set.name])]);
+    const scope = S.catalogScope && (NAV.libraryRows(S.cards, S.catalogGroups, S.products).find(row => row.key === S.catalogScope)
+      || (S.catalogScopeInfo?.key === S.catalogScope ? S.catalogScopeInfo : null));
+    catalogOptions($('#catalog-set'), [['', 'All sets'], ...sets.map(set => [set.id, set.short + ' · ' + set.name]),
+      ...(scope ? [['scope:' + scope.key, scope.code + ' · ' + scope.name]] : [])]);
     catalogOptions($('#catalog-rarity'), [['', 'All rarities'], ...distinct(rows.map(row => row.badge.label))]);
     catalogOptions($('#catalog-type'), [['', 'All types'], ...distinct(rows.map(row => row.card.card_type))]);
     catalogOptions($('#catalog-color'), [['', 'All colors'], ...distinct(['Red', 'Green', 'Blue', 'Purple', 'Black', 'Yellow'])]);
@@ -3483,7 +3535,7 @@
     const identitySearch = query && rows.some(matchesIdentity);
     for (const row of rows) {
       const { card } = row;
-      if (set && card.set_id !== set || rarity && row.badge.label !== rarity ||
+      if (set && (set.startsWith('scope:') ? !NAV.matchesGroup(card, set.slice(6)) : card.set_id !== set) || rarity && row.badge.label !== rarity ||
           type && card.card_type !== type || color && !hasColor(card, color)) continue;
       let score = 0;
       if (query) {
@@ -4089,11 +4141,15 @@
       }
       previewTimer = setTimeout(() => preview(session), 160);
     }
-    on('#scan-open', 'click', () => {
-      job?.abort(); stopCamera();
-      recognized = null; matchLimit = 24; more.hidden = true;
-      number.value = status.textContent = ''; star.checked = false; results.replaceChildren();
+    const openScanner = preserve => {
+      if (dialog.open) return;
+      if (!preserve) {
+        job?.abort(); stopCamera();
+        recognized = null; matchLimit = 24; more.hidden = true;
+        number.value = status.textContent = ''; star.checked = false; results.replaceChildren();
+      }
       $('.scan-content', dialog).scrollTop = 0; dialog.showModal();
+      if (preserve && recognized) return;
       const opening = cameraSession;
       const updatePreparation = message => {
         if (dialog.open && cameraSession === opening && !stream && !job) status.textContent = message;
@@ -4101,7 +4157,9 @@
       prepareVision(stage => updatePreparation(stage === 'index' ? 'Preparing artwork matching for this device. This is cached after the first download…'
         : 'Preparing the image matcher…')).then(() => updatePreparation('Image matcher ready. Use the camera or choose a photo.'))
         .catch(() => updatePreparation('Image matching could not load. Try a photo or enter the card number.'));
-    });
+    };
+    on('#scan-open', 'click', () => openScanner(false));
+    on('#nav-scan', 'click', () => openScanner(true));
     function closeScanner() { job?.abort(); stopCamera(); file.value = ''; dialog.close(); }
     on('#scan-close', 'click', closeScanner);
     dialog.addEventListener('cancel', event => { event.preventDefault(); closeScanner(); });
@@ -4242,25 +4300,31 @@
 
   /* =============================================================== SHELL == */
 
-  function switchTab(tab) {
+  function switchTab(tab, remember = true) {
+    tab = Object.hasOwn(NAV.routes, tab) ? tab : 'library';
+    if (S.tab === 'library') S.libraryScroll = window.scrollY || 0;
     S.tab = tab;
-    $('#nav-toggle').setAttribute('aria-expanded', 'false');
+    const primary = NAV.primaryRoute(tab);
     $$('#tabs button').forEach(button => {
-      const active = button.dataset.tab === tab;
-      button.setAttribute('aria-selected', String(active));
-      button.tabIndex = active ? 0 : -1;
-      if (active && button.offsetParent) {
-        const nav = $('#tabs');
-        const bounds = nav.getBoundingClientRect();
-        const item = button.getBoundingClientRect();
-        if (item.right > bounds.right) nav.scrollLeft += item.right - bounds.right;
-        if (item.left < bounds.left) nav.scrollLeft += item.left - bounds.left;
-      }
+      if (button.dataset.tab === primary) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
     });
     $$('.view').forEach(v => v.classList.toggle('hidden', v.dataset.view !== tab));
+    document.body.dataset.page = tab;
+    $('#shell-title').textContent = NAV.routes[tab];
+    const back = $('#shell-back');
+    back.hidden = !['catalog', 'more', 'watchlist', 'rip', 'sets', 'settings'].includes(tab);
+    const destination = tab === 'catalog' ? S.catalogReturn || 'library' : tab === 'more' ? 'library' : 'more';
+    back.setAttribute('aria-label', 'Back to ' + NAV.routes[destination]);
+    const history = window.history;
+    if (history && (!history.state?.oqRoute || remember && (history.state.oqRoute !== tab || history.state.oqScope !== S.catalogScope || history.state.oqReturn !== S.catalogReturn))) {
+      const method = history.state?.oqRoute ? 'pushState' : 'replaceState';
+      history[method]({ ...history.state, oqRoute: tab, oqScope: S.catalogScope, oqReturn: S.catalogReturn,
+        oqScopeInfo: S.catalogScopeInfo || null }, '', location.href);
+    }
     renderActive();
     wireCollapsibles();
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    window.scrollTo({ top: tab === 'library' ? S.libraryScroll || 0 : 0, behavior: 'instant' });
 
   }
 
@@ -4271,6 +4335,7 @@
    */
   function renderActive() {
     const fns = {
+      library: renderLibrary,
       catalog: renderCatalog,
       watchlist: refreshWatchlist,
       rip: renderRip, collection: renderCollection,
@@ -4350,21 +4415,29 @@
   function wire() {
     wireSelectLabels();
     const tabs = $$('#tabs button');
-    tabs.forEach(button => button.addEventListener('click', () => switchTab(button.dataset.tab)));
-    on('#nav-toggle', 'click', event => {
-      const button = event.currentTarget;
-      const expanding = button.getAttribute('aria-expanded') !== 'true';
-      button.setAttribute('aria-expanded', String(expanding));
-      if (expanding) $('#tabs [aria-selected="true"]')?.focus();
+    tabs.forEach(button => { if (button.dataset.tab) button.addEventListener('click', () => switchTab(button.dataset.tab)); });
+    on('#nav-search', 'click', openCatalogSearch);
+    on('#shell-back', 'click', () => {
+      const destination = S.tab === 'catalog' ? S.catalogReturn || 'library' : S.tab === 'more' ? 'library' : 'more';
+      switchTab(destination);
+      $('#tabs [aria-current="page"]')?.focus({ preventScroll: true });
     });
-    on('#tabs', 'click', () => {
-      if ($('#nav-toggle').offsetWidth) $('#nav-toggle').focus();
+    on('#more-links', 'click', event => { const button = event.target.closest('[data-route]'); if (button) switchTab(button.dataset.route); });
+    on('#library-categories', 'click', event => {
+      const button = event.target.closest('[data-category]');
+      if (button && NAV.categories.includes(button.dataset.category)) { S.libraryCategory = button.dataset.category; renderLibrary(); }
     });
-    document.addEventListener('click', event => {
-      const toggle = $('#nav-toggle');
-      if (toggle.getAttribute('aria-expanded') !== 'true' || event.target.closest('#nav-toggle, #tabs')) return;
-      toggle.setAttribute('aria-expanded', 'false');
-      if ($('#tabs').contains(document.activeElement)) toggle.focus();
+    on('#library-list', 'click', event => { const button = event.target.closest('[data-library-group]'); if (button) openLibraryGroup(button.dataset.libraryGroup); });
+    window.addEventListener('popstate', event => {
+      S.catalogScope = event.state?.oqScope || null;
+      S.catalogScopeInfo = event.state?.oqScopeInfo || null;
+      S.catalogReturn = event.state?.oqReturn || 'library';
+      switchTab(event.state?.oqRoute || 'library', false);
+      if (S.tab === 'catalog' && S.catalogScope) { $('#catalog-set').value = 'scope:' + S.catalogScope; renderCatalogResults(); }
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+      if (['catalog', 'more'].includes(S.tab)) { event.preventDefault(); switchTab('library'); $('#tab-library').focus(); }
     });
     on('#collection-mode', 'click', event => {
       const button = event.target.closest('[data-binder-mode]');
@@ -4381,12 +4454,6 @@
       if (button) openCatalogCard(button.dataset.key, button.dataset.printing);
     });
     on('#tabs', 'keydown', event => {
-      const toggle = $('#nav-toggle');
-      if (event.key === 'Escape' && toggle.offsetWidth) {
-        toggle.setAttribute('aria-expanded', 'false');
-        toggle.focus();
-        return;
-      }
       const index = tabs.indexOf(event.target);
       if (index < 0) return;
       const next = { ArrowRight: (index + 1) % tabs.length, ArrowDown: (index + 1) % tabs.length,
@@ -4394,13 +4461,10 @@
         Home: 0, End: tabs.length - 1 }[event.key];
       if (!Number.isInteger(next)) return;
       event.preventDefault();
-      switchTab(tabs[next].dataset.tab);
-      if (toggle.offsetWidth) toggle.setAttribute('aria-expanded', 'true');
       tabs[next].focus();
     });
     on('#brand-home', 'click', () => {
-      switchTab('catalog');
-      $('#catalog-query').focus({ preventScroll: true });
+      switchTab('library');
     });
     wireCatalog();
 
@@ -4445,8 +4509,7 @@
       }
     });
     on('#col-search-catalog', 'click', () => {
-      switchTab('catalog');
-      $('#catalog-query').focus({ preventScroll: true });
+      openCatalogSearch();
     });
     on('.collection-add', 'toggle', e => {
       if (e.currentTarget.open) renderAddGrid();
@@ -4706,7 +4769,7 @@
 
       $('#boot').classList.add('hidden');
       $('#app').classList.remove('hidden');
-      switchTab('catalog');
+      switchTab('library', false);
 
       prewarmIndexes();
     } catch (err) {

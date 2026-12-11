@@ -19,7 +19,7 @@ const card = (id, set_id, extra = {}) => ({ id, set_id, printing: 'Normal',
   card_name: id, set_name: set_id, market_price: 10,
   card_image: `https://tcgplayer-cdn.tcgplayer.com/product/${id}_400w.jpg`, ...extra });
 const product = (id, set_id, market_price = 90) => ({ id, set_id, market_price });
-const snapshot = (schema = 4, rows = [card('old', 'OP-01')], products = []) => ({
+const snapshot = (schema = 5, rows = [card('old', 'OP-01')], products = []) => ({
   at: '2026-11-19T20:00:00Z', rows, products,
   feed: { source, schema, updated, mock: false }
 });
@@ -78,7 +78,7 @@ for (const schema of [2, 3]) {
     const h = harness(snapshot(schema));
     assert.equal((await h.fetchCards(false)).fromCache, false);
     assert.equal(h.S.cards[0].id, 'fresh');
-    assert.equal(h.writes[0].feed.schema, 4);
+    assert.equal(h.writes[0].feed.schema, 5);
   });
 
   test(`schema ${schema} cache remains available offline without new history`, async () => {
@@ -236,4 +236,38 @@ test('market summary cache rejects the prior schema or strategy before using gua
     vm.runInContext('let marketSummary;\n' + code + '\nthis.loadSummary=loadMarketSummary;', context);
     assert.equal((await context.loadSummary(day)) !== null, accepted, `schema ${version}, ${strategy}`);
   }
+});
+
+
+test('schema 4 remains usable offline without catalog or history writes', async () => {
+  const row=card('held','PROMO',{originSet:'OP18 RE',set_name:'Release Event'});
+  const h=harness(snapshot(4,[row]));
+  h.SRC.loadUpdated=async()=>null;
+  h.SRC.buildSets=async()=>{throw new Error('Offline');};
+  assert.equal((await h.fetchCards(false)).fromCache,true);
+  assert.equal(h.S.cards[0].id,'held');assert.equal(h.S.cards[0].originSet,row.originSet);
+  await h.refreshCachedCards();
+  assert.equal(h.S.cards[0].id,'held');assert.equal(h.writes.length,0);assert.equal(h.history.length,0);
+});
+
+test('schema 5 retains only the failed PROMO group and never publishes partial metadata', async () => {
+  const h=harness();
+  const groups=[{group:1,id:'PROMO',name:'Promo A',abbreviation:'OP-PR'},
+    {group:2,id:'PROMO',name:'Promo B',abbreviation:'OP18 RE'}];
+  h.S.cards=[card('a','PROMO',{groupId:'1'}),card('removed-b','PROMO',{groupId:'2'})];
+  h.S.products=[{...product('box-a','PROMO'),groupId:'1'},{...product('removed-box-b','PROMO'),groupId:'2'}];
+  h.S.catalogFeed=snapshot().feed;
+  h.SRC.buildSets=async()=>groups;
+  h.SRC.loadAll=async()=>({cards:[card('fresh-b','PROMO',{groupId:'2'})],products:[],failed:[{set:'PROMO',group:'1',error:'Timeout'}]});
+  await h.fetchCurrentCards(updated);
+  assert.deepEqual(Array.from(h.S.cards,c=>c.id),['fresh-b','a']);
+  assert.deepEqual(Array.from(h.S.products,p=>p.id),['box-a']);
+  assert.equal(h.S.catalogGroups.find(g=>g.group==='1').failed,true);
+  assert.equal(h.S.catalogGroups.find(g=>g.group==='2').failed,false);
+  assert.equal(h.writes.length,0);assert.equal(h.history.length,0);
+  h.SRC.loadAll=async()=>({cards:[card('a','PROMO',{groupId:'1'}),card('fresh-b','PROMO',{groupId:'2'})],products:[],failed:[]});
+  await h.refreshCachedCards();
+  assert.equal(h.writes.length,1);assert.equal(h.writes[0].feed.schema,5);
+  assert.equal(h.writes[0].feed.groups.length,2);
+  assert.equal(h.fatCard(h.slimCard(h.S.cards[0])).groupId,'1');
 });
