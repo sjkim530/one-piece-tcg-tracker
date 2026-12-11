@@ -6,7 +6,7 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '4.1.0';
+  const APP_VERSION = '4.2.0';
   const NAV = OQ_NAV;
 
   const $  = (s, r) => (r || document).querySelector(s);
@@ -3100,6 +3100,7 @@
   let catalogLimit = CATALOG_PAGE;
   let catalogCardKey = null;
   let catalogHistoryKey = null;
+  let catalogHistoryRequest = 0;
   let catalogPrinting;
   let compsKey;
   let watchEditorKey;
@@ -3415,9 +3416,9 @@
     loading.className = 'small muted';
     loading.textContent = 'Loading prices…';
     container.replaceChildren(loading);
-    pending.then(() => {
+    return pending.then(() => {
       if (loading.parentElement === container) {
-        OQ_HISTORY.chart(container, id, [...new Set(printings)], onPrintingChange, initialPrinting);
+        return OQ_HISTORY.chart(container, id, [...new Set(printings)], onPrintingChange, initialPrinting);
       }
     });
   }
@@ -3633,14 +3634,20 @@
       ? `<button class="artwork-preview" type="button" data-enlarge-artwork
           aria-label="Enlarge artwork for ${esc(C.cardTitle(card.card_name, card.card_set_id))}">
           ${artwork}<span>View larger</span></button>` : artwork;
+    const variant = E.classify(card).variantLabel;
+    const identityNumber = NAV.printedNumber(card) || (card.rarity === 'DON' ? 'DON!!' : 'No printed number');
+    const showRarity = searchWords(badge.text) !== searchWords(identityNumber);
+    const showVariant = variant && ![identityNumber, badge.text].some(value => searchWords(value) === searchWords(variant));
     $('#catalog-card').innerHTML = `<div class="card-identity">
-        <div class="small muted">${esc(card.card_set_id || card.set_id)} · ${esc(badge.label)}</div>
+        <div class="card-identity-tags"><span>${esc(identityNumber)}</span>
+          ${showRarity ? `<span aria-label="Printed rarity ${esc(badge.text)}">${esc(badge.text)}</span>` : ''}${showVariant ? `<span>${esc(variant)}</span>` : ''}</div>
         <h2 id="catalog-card-title">${esc(C.cardTitle(card.card_name, card.card_set_id))}</h2>
-        <p class="small muted">${esc(card.set_name || setName(card.set_id))}</p>
-        ${reprints.length ? `<p class="small muted">Same card number also in ${esc(reprints.join(', '))}. Compare the exact artwork and finish before using a price.</p>` : ''}
+        <p class="card-identity-set">${esc(card.set_name || setName(card.set_id))}</p>
+        <p class="card-identity-finish">${esc(catalogPrinting == null ? 'Finish unavailable' : catalogPrinting || 'Default finish')}</p>
+        ${reprints.length ? `<details class="card-reprints"><summary>Other printings</summary><p>Same card number also in ${esc(reprints.join(', '))}. Compare the exact artwork and finish before using a price.</p></details>` : ''}
     </div>`;
     $('#catalog-prices').innerHTML = `<dl class="catalog-quotes">
-          <div><dt>Market price</dt><dd id="catalog-detail-market"></dd></div>
+          <div class="catalog-current-price"><dt>Current Market Price</dt><dd id="catalog-detail-market"></dd></div>
           <div><dt>Lowest listing</dt><dd id="catalog-detail-low"></dd></div>
         </dl>
         <p class="small muted catalog-quote-source">${esc(catalogDate())}</p>
@@ -3655,9 +3662,26 @@
     const historyKey = JSON.stringify([catalogCardKey, catalogPrinting, S.fetchedAt]);
     if (catalogHistoryKey !== historyKey) {
       catalogHistoryKey = historyKey;
-      $('#catalog-market').textContent = printings ? 'Loading market analysis…' : '';
+      const request = ++catalogHistoryRequest;
+      const key = catalogCardKey, printing = catalogPrinting;
+      const current = () => request === catalogHistoryRequest && catalogHistoryKey === historyKey &&
+        catalogCardKey === key && catalogPrinting === printing;
+      let received = false;
+      const unavailable = () => {
+        if (!current()) return;
+        renderCatalogMarketState('Unavailable', 'Market history could not be loaded for this finish. Try reopening the card.');
+        $('#catalog-market').textContent = '';
+        $('#catalog-history').textContent = 'Price history is unavailable. Try reopening the card.';
+      };
+      renderCatalogMarketState(printings ? 'Loading' : 'Unavailable', printings
+        ? 'Checking this finish’s Market Price history…' : 'Refresh card data to identify a finish for market analysis.');
+      $('#catalog-market').textContent = '';
       if (printings) {
-        showPriceHistory($('#catalog-history'), card.id, [catalogPrinting], renderCardMarket);
+        Promise.resolve(showPriceHistory($('#catalog-history'), card.id, [printing], result => {
+          if (!current() || result.printing !== printing) return;
+          received = true;
+          renderCardMarket(result);
+        }, printing)).then(() => { if (!received) unavailable(); }).catch(unavailable);
       } else $('#catalog-history').textContent = 'Refresh card data to identify the printing for this chart.';
     }
     catalogOptions($('#catalog-binder'), C.live(S.cols).map(col => [col.id, col.name]));
@@ -3676,8 +3700,8 @@
 
   function renderCatalogQuotes(card) {
     const alt = catalogPrinting === card.alt_printing?.printing ? card.alt_printing : null;
-    $('#catalog-detail-market').textContent = catalogPrice(alt ? alt.market : card.market_price);
-    $('#catalog-detail-low').textContent = catalogPrice(alt ? alt.low : card.inventory_price);
+    $('#catalog-detail-market').textContent = catalogPrice(catalogPrinting == null ? null : alt ? alt.market : card.market_price);
+    $('#catalog-detail-low').textContent = catalogPrice(catalogPrinting == null ? null : alt ? alt.low : card.inventory_price);
   }
 
   function renderGameplay(card) {
@@ -3710,9 +3734,12 @@
     watchEditorKey = null;
     showCardSection('market');
     catalogHistoryKey = null;
+    clearCatalogFeedback();
     $('#catalog-quantity').value = '1';
     renderCatalogCard();
     $('#catalog-dialog').showModal();
+    const body = $('.catalog-dialog-body');
+    if (body) body.scrollTop = 0;
   }
 
   function showCardSection(section) {
@@ -3725,6 +3752,15 @@
     $('#watch-editor').open = section === 'watch';
   }
 
+  function renderCatalogMarketState(label, reason, date = '') {
+    const badge = $('#catalog-call');
+    if (!badge) return; // An older cached shell can still open card details.
+    badge.dataset.call = label;
+    badge.textContent = label;
+    $('#catalog-reason').textContent = reason;
+    $('#catalog-analysis-date').textContent = date;
+  }
+
   function renderCardMarket({ printing, points }) {
     const host = $('#catalog-market');
     const today = Math.floor(Date.now() / 86400000);
@@ -3733,19 +3769,17 @@
     const money = cents => E.money(cents / 100, 2);
     const last = points.at(-1);
     const date = last ? OQ_HISTORY.dateLabel(last[0]) : '';
+    const label = { 'Buy Now': 'Buy', 'Sell Now': 'Sell', Hold: 'Hold' }[call.call] || 'Unavailable';
+    renderCatalogMarketState(label, call.reason, date
+      ? `Raw near-mint · ${printing || 'Default finish'} · Analyzed ${E.money(last[1] / 100, 2)} on ${date}${last[0] < today - 3 ? ' · Stale quote' : ''}`
+      : 'No recorded Market Price history for this finish.');
     const range = values => values.map(money).join(' – ');
     const pct = value => (value > 0 ? '+' : '') + E.pct(value, 2);
     host.innerHTML = `
-      <div class="history-toolbar">
-        <h3>Market analysis${printing ? ' · ' + esc(printing) : ''}</h3>
-        <strong class="market-call" data-call="${esc(call.call)}">${esc(signalLabels[call.call])}</strong>
-      </div>
-      <p class="small">${esc(call.reason)}</p>
-      ${marketContextMarkup(call)}
-      ${call.evidence === 'limited' ? '<p class="small muted">Limited evidence · Keep the card or wait for a better entry.</p>' : ''}
-      ${date ? `<p class="small muted">TCGplayer price history · ${esc(date)}${last[0] < today - 3 ? ' · Stale quote' : ''}</p>` : ''}
+      ${!$('#catalog-call') ? `<div class="history-toolbar"><h3>Market analysis</h3><strong class="market-call" data-call="${esc(call.call)}">${esc(label)}</strong></div><p class="small">${esc(call.reason)}</p>` : ''}
       ${call.market ? `
         <details class="small market-rules"><summary>Price references</summary>
+        ${marketContextMarkup(call)}
         <dl class="market-evidence">
           <div><dt>Analyzed Market Price</dt><dd>${money(call.market)}</dd></div>
           <div><dt>Analyzed lowest listing</dt><dd>${call.low > 0 ? money(call.low) : 'Unavailable'}</dd></div>
@@ -3791,7 +3825,7 @@
           <p>Estimated net <strong data-net aria-live="polite"></strong></p>
           <p class="muted">One US Marketplace Level 1–4 sale with seller-paid shipping, before buyer tax. <a href="https://help.tcgplayer.com/hc/en-us/articles/201357836-TCGplayer-Fees" target="_blank" rel="noopener noreferrer">TCGplayer fee schedule</a></p>
         </details>` : ''}
-      <p class="small muted">Buy, Sell, and Hold use Market Price history and do not guarantee a future price. Being past the exit window does not predict a recovery. Sales volume, condition-specific quotes, and time to sell are unavailable. <a href="MARKET-BACKTEST.md" target="_blank" rel="noopener noreferrer">Earlier research</a> used different rules and does not independently validate this guarded exit window.</p>`;
+      <details class="small market-rules"><summary>About this signal</summary><p class="muted">Buy, Sell, and Hold use Market Price history and do not guarantee a future price. Being past the exit window does not predict a recovery. Sales volume, condition-specific quotes, and time to sell are unavailable. <a href="MARKET-BACKTEST.md" target="_blank" rel="noopener noreferrer">Earlier research</a> used different rules and does not independently validate this guarded exit window.</p></details>`;
     if (!last) return;
     const sale = host.querySelector('[data-sale]');
     const shipping = host.querySelector('[data-shipping]');
@@ -3808,8 +3842,14 @@
   }
 
   let catalogFeedbackTimer;
+  let catalogFeedbackKey;
+  const catalogFeedbackIdentity = () => JSON.stringify([
+    catalogCardKey, catalogPrinting ?? S.byKey[catalogCardKey]?.printing,
+    $('#catalog-binder').value, $('#catalog-quantity').valueAsNumber
+  ]);
   function clearCatalogFeedback() {
     clearTimeout(catalogFeedbackTimer);
+    catalogFeedbackKey = null;
     const button = $('#catalog-add button[type="submit"]');
     button.textContent = 'Add to Collection';
     delete button.dataset.saved;
@@ -3821,6 +3861,8 @@
   }
 
   function showCatalogFeedback(message, saved) {
+    clearCatalogFeedback();
+    catalogFeedbackKey = catalogFeedbackIdentity();
     const status = $('#catalog-add-status');
     if (status) {
       status.dataset.state = saved ? 'success' : 'error';
@@ -3843,18 +3885,21 @@
   }
 
   function renderCatalogOwnership(message = '') {
-    clearCatalogFeedback();
+    if (catalogFeedbackKey !== catalogFeedbackIdentity()) clearCatalogFeedback();
     const card = S.byKey[catalogCardKey];
     const printing = catalogPrinting ?? card?.printing;
-    const label = printing || 'Finish unavailable';
+    const label = printing == null ? 'Finish unavailable' : printing || 'Default finish';
     const binder = $('#catalog-binder').value;
-    $('#catalog-add button[type="submit"]').disabled = !binder || printing == null;
+    const button = $('#catalog-add button[type="submit"]');
+    button.disabled = !binder || printing == null || button.dataset.saved === 'true';
     const count = itemsIn(binder).filter(item => String(item.key) === catalogCardKey &&
         holdingPrinting(item, card) === printing)
       .reduce((total, item) => total + Number(item.qty || 0), 0);
-    $('#catalog-ownership').textContent = message || (count
-      ? `${label} · ${count} in this binder`
-      : `${label} · Add raw near-mint copies. Edit condition, grade, or purchase details in My Collection.`);
+    if (catalogFeedbackKey && !$('#catalog-add-status') && !message) return;
+    $('#catalog-ownership').textContent = message || (!binder ? 'Choose a binder to add this card.'
+      : printing == null ? 'Refresh card data to identify an available finish before adding.'
+      : count ? `${label} · ${count} in this binder · Raw near-mint copies`
+      : `${label} · Adds raw near-mint copies. Edit condition or purchase details in Collection.`);
   }
 
   function wireArtworkViewer() {
@@ -3904,8 +3949,9 @@
       status.hidden = false;
       status.textContent = 'Loading artwork…';
       $('#artwork-title').textContent = C.cardTitle(card.card_name, card.card_set_id);
-      $('#artwork-number').textContent = [card.card_set_id || card.set_id, card.set_name || setName(card.set_id)].join(' · ');
-      image.alt = `${C.cardTitle(card.card_name, card.card_set_id)} · ${card.card_set_id || card.set_id}`;
+      const number = NAV.printedNumber(card) || (card.rarity === 'DON' ? 'DON!!' : 'No printed number');
+      $('#artwork-number').textContent = [number, card.set_name || setName(card.set_id)].join(' · ');
+      image.alt = `${C.cardTitle(card.card_name, card.card_set_id)} · ${number}`;
       sizeImage();
       dialog.showModal();
       viewport.scrollTo(0, 0);
@@ -4310,10 +4356,12 @@
       else showPriceHistory(chart,product.id,[product.printing]);
     });
     on('#catalog-close', 'click', () => $('#catalog-dialog').close());
+    on('#catalog-dialog', 'close', () => { catalogHistoryRequest++; catalogHistoryKey = null; });
     on('#sealed-history-close', 'click', () => $('#sealed-history-dialog').close());
-    on('#catalog-binder', 'change', () => renderCatalogOwnership());
-    on('#catalog-quantity', 'input', () => renderCatalogOwnership());
+    on('#catalog-binder', 'change', () => { clearCatalogFeedback(); renderCatalogOwnership(); });
+    on('#catalog-quantity', 'input', () => { clearCatalogFeedback(); renderCatalogOwnership(); });
     on('#catalog-finish', 'change', event => {
+      clearCatalogFeedback();
       catalogPrinting = event.currentTarget.value;
       renderCatalogCard();
     });

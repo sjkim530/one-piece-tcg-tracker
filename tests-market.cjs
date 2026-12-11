@@ -211,12 +211,12 @@ test('original percentile Sell cannot bypass the cap or an unavailable recent-hi
 
 test('recent-only and full-history Sell details render their evidence without undefined ranges or forced fee calculator', () => {
   const source = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
-  const renderer = source.slice(source.indexOf('  function renderCardMarket('), source.indexOf('  let catalogFeedbackTimer;'));
+  const renderer = source.slice(source.indexOf('  function renderCatalogMarketState('), source.indexOf('  let catalogFeedbackTimer;'));
   const markup = source.slice(source.indexOf('  function marketContextMarkup('), source.indexOf('  function scannerExplanation('));
   for (const points of [earlySeries(), sellSeries(100)]) {
     const controls = { valueAsNumber: 1, textContent: '', addEventListener() {} };
     const host = { innerHTML: '', querySelector: () => controls };
-    const context = vm.createContext({ $: () => host, Date: { now: () => today * 86400000 },
+    const context = vm.createContext({ $: selector => selector === '#catalog-call' ? null : host, Date: { now: () => today * 86400000 },
       S: { byKey: { card: { rarity: 'SR' } } }, catalogCardKey: 'card', OQ_MARKET: market,
       E: { rarityBadge: card => ({ text: card.rarity }), money: value => '$' + value.toFixed(2), pct: value => (value * 100).toFixed(2) + '%' },
       OQ_HISTORY: { dateLabel: day => new Date(day * 86400000).toISOString().slice(0, 10) },

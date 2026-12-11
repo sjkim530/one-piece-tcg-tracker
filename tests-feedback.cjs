@@ -70,7 +70,7 @@ test('quantity, binder, finish and card changes clear stale confirmation', () =>
   for (const change of [
     h => h.emit('#catalog-quantity', 'input'), h => h.emit('#catalog-binder', 'change'),
     h => { h.$('#catalog-finish').value = 'Foil'; h.emit('#catalog-finish', 'change'); },
-    h => vm.runInContext('renderCatalogOwnership()', h.context)
+    h => { h.state.byKey.other = { printing: 'Foil' }; h.context.catalogCardKey = 'other'; vm.runInContext('renderCatalogOwnership()', h.context); }
   ]) {
     const h = harness(); h.emit('#catalog-add', 'submit'); change(h);
     assert.equal(h.$('#catalog-add-status').textContent, '');
@@ -79,9 +79,23 @@ test('quantity, binder, finish and card changes clear stale confirmation', () =>
   }
 });
 
+test('same-card rerenders preserve durable confirmation and the rapid-submit lock', () => {
+  const h = harness(); h.emit('#catalog-add', 'submit');
+  vm.runInContext('renderCatalogOwnership()', h.context);
+  assert.match(h.$('#catalog-add-status').textContent, /Saved on this device/);
+  assert.equal(h.$('#catalog-add button[type="submit"]').disabled, true);
+  h.emit('#catalog-add', 'submit'); assert.equal(h.saves(), 1);
+  for (const callback of h.timers.values()) callback();
+  vm.runInContext('renderCatalogOwnership()', h.context);
+  assert.match(h.$('#catalog-add-status').textContent, /Saved on this device/);
+  assert.equal(h.$('#catalog-add button[type="submit"]').disabled, false);
+});
+
 test('cached older markup can still add and display confirmation without the new status node', () => {
   const h = harness({ legacy: true }); h.emit('#catalog-add', 'submit');
   assert.equal(h.saves(), 1);
+  assert.match(h.$('#catalog-ownership').textContent, /Saved on this device/);
+  vm.runInContext('renderCatalogOwnership()', h.context);
   assert.match(h.$('#catalog-ownership').textContent, /Saved on this device/);
   assert.match(h.$('#catalog-add button[type="submit"]').textContent, /Added to Collection/);
   h.emit('#catalog-quantity', 'input'); h.fail(); h.emit('#catalog-add', 'submit');

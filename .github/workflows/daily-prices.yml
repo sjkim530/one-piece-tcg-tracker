@@ -74,6 +74,7 @@ jobs:
           node tests-cache.cjs
           node tests-backup.cjs
           node tests-feedback.cjs
+          node tests-details.cjs
           node tests-scan.cjs
           node tests-camera.cjs
           node tests-vision.cjs

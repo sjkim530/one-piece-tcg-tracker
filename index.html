@@ -41,7 +41,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="icons/jolly-roger-apple-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/jolly-roger-192.png">
 
-<link rel="stylesheet" href="styles.css?v=4.1.0">
+<link rel="stylesheet" href="styles.css?v=4.2.0">
 </head>
 <body class="v4-shell" data-page="library">
 
@@ -209,19 +209,26 @@
       </div>
     </dialog>
     <dialog class="catalog-dialog" id="catalog-dialog" aria-labelledby="catalog-card-title">
-      <div class="catalog-dialog-top">
+      <header class="catalog-dialog-top">
+        <span>Card details</span>
         <button class="btn dialog-close" id="catalog-close" type="button" aria-label="Close card details" autofocus><span aria-hidden="true">×</span></button>
-      </div>
+      </header>
+      <div class="catalog-dialog-body">
       <div class="card-workspace">
       <div id="catalog-preview"></div>
       <div class="card-workspace-content">
       <div id="catalog-card"></div>
       <section id="catalog-prices" aria-label="Current TCGplayer prices"></section>
+      <section class="catalog-market-summary" aria-label="Market signal" aria-live="polite" aria-atomic="true">
+        <div class="catalog-signal-heading"><h3>Market signal</h3><strong class="market-call" id="catalog-call" data-call="Loading">Loading</strong></div>
+        <p id="catalog-reason">Checking this finish’s Market Price history…</p>
+        <p class="small muted" id="catalog-analysis-date"></p>
+      </section>
       <form id="catalog-add">
         <label class="fld"><span>Binder</span><select id="catalog-binder" required></select></label>
         <label class="fld"><span>Quantity</span><input id="catalog-quantity" type="number" value="1" min="1" max="9999" step="1" required></label>
         <label class="fld" id="catalog-finish-field" hidden><span>Finish</span><select id="catalog-finish"></select></label>
-        <button class="btn primary" type="submit">Add to Collection</button>
+        <button class="btn primary" type="submit" aria-describedby="catalog-ownership">Add to Collection</button>
         <p class="small" id="catalog-add-status" role="status" aria-live="polite" aria-atomic="true"></p>
       </form>
       <p class="small muted" id="catalog-ownership" role="status"></p>
@@ -282,6 +289,7 @@
         <p id="comps-status" class="small" role="status"></p>
         <ul id="comps-sales" class="comps-sales"></ul>
       </section>
+      </div>
       </div>
       </div>
       </div>
@@ -710,6 +718,6 @@ if ('serviceWorker' in navigator) {
 <script src="scan-vision.js?v=3.9.0"></script>
 <script src="backup.js?v=3.9.1"></script>
 <script src="navigation.js?v=4.1.0"></script>
-<script src="app.js?v=4.1.0"></script>
+<script src="app.js?v=4.2.0"></script>
 </body>
 </html>
