@@ -6,7 +6,7 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '4.2.0';
+  const APP_VERSION = '4.3.0';
   const NAV = OQ_NAV;
 
   const $  = (s, r) => (r || document).querySelector(s);
@@ -3767,18 +3767,43 @@
     const card = S.byKey[catalogCardKey];
     const call = OQ_MARKET.analyze(points, today, card ? E.rarityBadge(card).text : null);
     const money = cents => E.money(cents / 100, 2);
-    const last = points.at(-1);
+    const last = points.findLast(([day, price]) => Number.isInteger(day) && day <= today && Number.isFinite(price) && price > 0);
     const date = last ? OQ_HISTORY.dateLabel(last[0]) : '';
     const label = { 'Buy Now': 'Buy', 'Sell Now': 'Sell', Hold: 'Hold' }[call.call] || 'Unavailable';
     renderCatalogMarketState(label, call.reason, date
-      ? `Raw near-mint · ${printing || 'Default finish'} · Analyzed ${E.money(last[1] / 100, 2)} on ${date}${last[0] < today - 3 ? ' · Stale quote' : ''}`
+      ? `Raw near-mint · ${printing || 'Default finish'} · ${label === 'Unavailable' ? 'Latest recorded' : 'Analyzed'} ${E.money(last[1] / 100, 2)} on ${date}${last[0] < today - 3 ? ' · Stale quote' : ''}`
       : 'No recorded Market Price history for this finish.');
     const range = values => values.map(money).join(' – ');
     const pct = value => (value > 0 ? '+' : '') + E.pct(value, 2);
+    // Analysis always receives the complete exact-finish history. A stale or
+    // short series may have descriptive references without a current call.
+    const historicalExit = call.earlyExit || (last && OQ_MARKET.recentExit?.(points, last[0],
+      OQ_MARKET.eligibility?.(last[1], card ? E.rarityBadge(card).text : null) || {}));
+    const context = call.priceContext || (last && OQ_MARKET.priceContext?.(points, last[0], last[1], historicalExit));
+    const high90 = historicalExit?.longerHigh;
+    const reference = (ready, value) => ready && value > 0 ? money(value) : 'Not enough history';
     host.innerHTML = `
       ${!$('#catalog-call') ? `<div class="history-toolbar"><h3>Market analysis</h3><strong class="market-call" data-call="${esc(call.call)}">${esc(label)}</strong></div><p class="small">${esc(call.reason)}</p>` : ''}
+      ${last ? `<section class="catalog-price-position" aria-label="Price position and Sell references">
+        <h3>Price position</h3>
+        <p>${context?.gain != null ? `${pct(context.gain)} vs. the prior 30-day median` : 'Prior 30-day comparison needs at least 24 recorded quotes.'}</p>
+        <p class="small muted">TCGplayer Market Price · ${esc(printing || 'Default finish')} · ${money(last[1])} as of ${esc(date)}${last[0] < today - 3 ? ' · Stale quote; these are historical references.' : ''}</p>
+        <h4>Sell references</h4>
+        <dl class="catalog-reference-grid">
+          <div><dt>30-day high reference</dt><dd>${reference(historicalExit?.ready, historicalExit?.reference)}</dd></div>
+          <div><dt>90-day high reference</dt><dd>${reference(high90?.ready, high90?.reference)}</dd></div>
+          <div><dt>Prior 30-day median</dt><dd>${reference(context?.median != null, context?.median)}</dd></div>
+        </dl>
+        <p class="small muted">High references use rolling 7-day medians, not the chart’s observed range high. Full recorded history is used regardless of the chart range.</p>
+        <details class="small market-rules"><summary>Reference definitions and coverage</summary>
+          <p>The 30-day and 90-day high references are the highest rolling seven-day medians ending within their calendar windows. Each usable median needs at least four recorded quotes. The 30-day reference needs 35 elapsed history days and 24 quotes in the last 30 days. The 90-day reference needs 95 elapsed days and 72 quotes in the last 90 days.</p>
+          <p>The prior 30-day median excludes the analyzed date and needs 24 prior quotes. ${context?.median > 0 ? `Informational +15% / +20% references: ${money(context.price15)} / ${money(context.price20)}. These do not trigger Sell.` : ''}</p>
+          ${historicalExit ? `<p>Recorded coverage: ${historicalExit.quotes30} / 24 recent quotes, ${historicalExit.elapsedDays} / 35 elapsed days for the 30-day reference.${high90 ? ` ${high90.quotes90} / 72 recent quotes, ${high90.elapsedDays} / 95 elapsed days for the 90-day reference.` : ''} ${context ? `${context.priorQuotes} / 24 prior quotes for the prior median.` : ''}</p>` : ''}
+          <p>References describe this exact finish as of ${esc(date)}. Quote freshness and sufficient history are separate checks. The current Market signal above keeps its existing eligibility and rules.</p>
+        </details>
+      </section>` : ''}
       ${call.market ? `
-        <details class="small market-rules"><summary>Price references</summary>
+        <details class="small market-rules"><summary>Advanced analysis evidence</summary>
         ${marketContextMarkup(call)}
         <dl class="market-evidence">
           <div><dt>Analyzed Market Price</dt><dd>${money(call.market)}</dd></div>

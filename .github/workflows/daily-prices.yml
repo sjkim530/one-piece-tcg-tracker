@@ -75,6 +75,7 @@ jobs:
           node tests-backup.cjs
           node tests-feedback.cjs
           node tests-details.cjs
+          node tests-history.cjs
           node tests-scan.cjs
           node tests-camera.cjs
           node tests-vision.cjs
