@@ -41,7 +41,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="icons/jolly-roger-apple-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/jolly-roger-192.png">
 
-<link rel="stylesheet" href="styles.css?v=4.0.0">
+<link rel="stylesheet" href="styles.css?v=4.1.0">
 </head>
 <body class="v4-shell" data-page="library">
 
@@ -116,20 +116,34 @@
       </div>
     </section>
 
-    <section class="view catalog hidden" id="view-catalog" role="tabpanel" data-view="catalog" aria-label="Card Search">
-      <div class="catalog-banner">
-        <div class="catalog-intro">
-          <h1 id="catalog-title">Explore the<br><em>card catalog.</em></h1>
-          <div class="catalog-search-actions">
-            <label class="catalog-search">
-              <span class="visually-hidden">Search by name, number, or card text</span>
-              <input id="catalog-query" type="search" placeholder="Name or number" autocomplete="off" spellcheck="false">
-            </label>
-            <button class="btn scan-launch" id="scan-open" type="button">Scan Card</button>
-          </div>
-        </div>
-        <div class="featured-cards" id="featured-cards" aria-label="Featured cards"></div>
+    <section class="view browse-view hidden" id="view-set" data-view="set" aria-labelledby="set-title">
+      <div class="browse-heading"><p id="set-code"></p><h1 id="set-title">Set</h1><p id="set-note"></p></div>
+      <div class="browse-tabs" id="set-tabs" role="group" aria-label="Product type">
+        <button type="button" data-kind="cards" aria-pressed="true">Cards <span id="set-cards-count"></span></button>
+        <button type="button" data-kind="sealed" aria-pressed="false">Sealed <span id="set-sealed-count"></span></button>
       </div>
+      <label class="browse-local-search"><span class="visually-hidden">Search this set</span><input id="set-query" type="search" placeholder="Search this set by name or number" autocomplete="off"></label>
+      <details class="browse-filters" id="set-filters"><summary>Filters <span id="set-filter-count"></span></summary><div class="catalog-filter-grid">
+        <label class="fld"><span>Rarity / variant</span><select id="set-rarity"></select></label>
+        <label class="fld"><span>Card type</span><select id="set-type"></select></label>
+        <label class="fld"><span>Color</span><select id="set-color"></select></label>
+        <button class="btn" id="set-clear" type="button">Clear filters</button>
+      </div></details>
+      <div class="catalog-toolbar"><p id="set-count" role="status"></p><select id="set-sort" aria-label="Sort this set">
+        <option value="number">Card number</option><option value="name">Name</option><option value="price-high">Highest price</option><option value="price-low">Lowest price</option>
+      </select></div>
+      <div class="small muted catalog-freshness" id="set-date"></div>
+      <div class="catalog-grid" id="set-grid" aria-label="Set listings"></div>
+      <button class="btn catalog-more" id="set-more" type="button" hidden>Show more</button>
+    </section>
+
+    <section class="view catalog browse-view hidden" id="view-catalog" role="tabpanel" data-view="catalog" aria-label="Card Search">
+      <div class="browse-heading"><h1 id="catalog-title">Search</h1><p>Find a card across the English catalog.</p></div>
+      <div class="search-tools">
+        <label class="catalog-search"><span class="visually-hidden">Search by card name or number</span><input id="catalog-query" type="search" placeholder="Card name or number" autocomplete="off" spellcheck="false"></label>
+        <button class="btn scan-launch" id="scan-open" type="button">Scan card</button>
+      </div>
+      <label class="text-search-option"><input type="checkbox" id="catalog-text"> Also search rules text and card attributes</label>
       <div class="catalog-browser">
       <details class="catalog-filters" open>
         <summary>Filters <span id="catalog-filter-count"></span></summary>
@@ -143,9 +157,10 @@
       </details>
       <div class="catalog-results">
       <div class="catalog-toolbar">
-        <div><h2 id="catalog-results-title">Browse cards</h2><p id="catalog-count" role="status"></p></div>
+        <div><h2 id="catalog-results-title">Cards</h2><p id="catalog-count" role="status"></p></div>
         <select id="catalog-sort" aria-label="Sort cards">
           <option value="match">Best match</option>
+          <option value="number">Card number</option>
           <option value="price-high">Highest price</option>
           <option value="price-low">Lowest price</option>
           <option value="name">Card name</option>
@@ -688,13 +703,13 @@ if ('serviceWorker' in navigator) {
 <script src="data.js?v=3.7.6"></script>
 <script src="engine.js?v=2.13.0"></script>
 <script src="collection.js?v=3.7.5"></script>
-<script src="source.js?v=4.0.0"></script>
+<script src="source.js?v=4.1.0"></script>
 <script src="price-history.js?v=3.7.2"></script>
 <script src="market-analysis.js?v=3.15.0"></script>
 <script src="card-scan.js?v=3.9.0"></script>
 <script src="scan-vision.js?v=3.9.0"></script>
 <script src="backup.js?v=3.9.1"></script>
-<script src="navigation.js?v=4.0.0"></script>
-<script src="app.js?v=4.0.0"></script>
+<script src="navigation.js?v=4.1.0"></script>
+<script src="app.js?v=4.1.0"></script>
 </body>
 </html>

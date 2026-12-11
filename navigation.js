@@ -2,9 +2,40 @@
 const OQ_NAV = (() => {
   'use strict';
   const categories = ['Main', 'Promo', 'Special', 'Starter'];
-  const routes = { library: 'Sets', catalog: 'Search', collection: 'Collection', signals: 'Market', more: 'More',
+  const routes = { library: 'Sets', set: 'Set', catalog: 'Search', collection: 'Collection', signals: 'Market', more: 'More',
     watchlist: 'Watchlist', rip: 'Rip vs Buy', sets: 'Opening Analysis', settings: 'Settings' };
-  const primaryRoute = route => ['library', 'collection', 'signals'].includes(route) ? route : route === 'catalog' ? 'library' : 'more';
+  const primaryRoute = route => ['library', 'collection', 'signals'].includes(route) ? route : ['catalog','set'].includes(route) ? 'library' : 'more';
+  const words = value => String(value || '').normalize('NFKD').toLowerCase()
+    .replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  // Some source DON records use their product ID when no printed number exists.
+  const printedNumber = card => /^[A-Z]{1,5}\d{0,2}-\d{3}$/i.test(card.card_set_id || '') ? card.card_set_id : '';
+  function browseRows(rows, state) {
+    const query = words(state.query), tokens = query.split(' ').filter(Boolean), code = query.replace(/ /g, '');
+    const matches = rows.flatMap(row => {
+      const card = row.card;
+      if (state.group && !matchesGroup(card, state.group) || state.rarity && row.badge.label !== state.rarity ||
+        state.type && card.card_type !== state.type || state.color && !words(card.card_color).split(' ').includes(words(state.color))) return [];
+      const identity = !query || row.number.startsWith(code) || tokens.every(token => row.name.includes(token));
+      if (!identity && !(state.includeText && tokens.every(token => row.terms.includes(token)))) return [];
+      const score = !query ? 0 : code === row.number ? 4 : query === row.name ? 3 : row.name.startsWith(query) || row.number.startsWith(code) ? 2 : identity ? 1 : 0;
+      return [{row,score,textOnly:!identity}];
+    });
+    const number = (a,b) => {
+      const x=printedNumber(a.row.card),y=printedNumber(b.row.card);
+      return Number(!!y)-Number(!!x) || x.localeCompare(y,undefined,{numeric:true}) ||
+        a.row.name.localeCompare(b.row.name) || String(a.row.card.id).localeCompare(String(b.row.card.id),undefined,{numeric:true});
+    };
+    return matches.sort((a,b) => {
+      if (state.sort === 'match' && a.score !== b.score) return b.score-a.score;
+      if (state.sort === 'name') return a.row.name.localeCompare(b.row.name) || number(a,b);
+      if (['price-low','price-high'].includes(state.sort)) {
+        const x=a.row.card.market_price, y=b.row.card.market_price;
+        if (!(x>0) || !(y>0)) return Number(y>0)-Number(x>0) || number(a,b);
+        return (state.sort === 'price-low' ? x-y : y-x) || number(a,b);
+      }
+      return number(a,b);
+    });
+  }
   function category(group) {
     const code = String(group.abbreviation || group.short || '').toUpperCase();
     const name = String(group.name || '').toLowerCase();
@@ -48,6 +79,6 @@ const OQ_NAV = (() => {
     return [...rows.values()].map(({ cardIds, productIds, ...row }) => ({ ...row, cardCount: cardIds.size, productCount: productIds.size }))
       .sort((a, b) => b.publishedOn.localeCompare(a.publishedOn) || b.code.localeCompare(a.code, undefined, { numeric: true }) || a.name.localeCompare(b.name));
   }
-  return { categories, routes, primaryRoute, category, groupKey, matchesGroup, libraryRows };
+  return { categories, routes, primaryRoute, category, groupKey, matchesGroup, libraryRows, words, browseRows, printedNumber };
 })();
 if (typeof module === 'object' && module.exports) module.exports = OQ_NAV;

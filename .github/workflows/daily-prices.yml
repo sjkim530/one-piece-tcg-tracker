@@ -70,6 +70,7 @@ jobs:
           node tests-card-metadata.cjs
           python3 tests-sync-metadata.py
           node tests-navigation.cjs
+          node tests-browse.cjs
           node tests-cache.cjs
           node tests-backup.cjs
           node tests-feedback.cjs

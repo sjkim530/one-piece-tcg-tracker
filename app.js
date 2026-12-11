@@ -6,7 +6,7 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '4.0.0';
+  const APP_VERSION = '4.1.0';
   const NAV = OQ_NAV;
 
   const $  = (s, r) => (r || document).querySelector(s);
@@ -75,6 +75,8 @@
     byKey: {},                       // cardKey -> card, for collection lookups
     tab: 'library',
     libraryCategory: 'Main', catalogGroups: [], catalogScope: null, catalogReturn: 'library',
+    searchBrowse: {query:'',group:'',rarity:'',type:'',color:'',sort:'match',includeText:false,limit:48},
+    setBrowse: {key:null,kind:'cards',query:'',rarity:'',type:'',color:'',sort:'number',limit:48}, routeScroll: {},
     boxes:  load(KEY.boxes, {}),     // setId -> user box price (Set Explorer only)
     perCase: load(KEY.perCase, {}),  // setId -> boxes per case, when it is not 12
     rates:    load(KEY.rates, {}),     // profile -> { perBox, packsPerBox }
@@ -3094,7 +3096,6 @@
   /* ============================================================= CATALOG == */
 
   const CATALOG_PAGE = 48;
-  const featuredPrintings = ['453506', '454666', '453509'];
   const catalogFilters = ['set', 'rarity', 'type', 'color'];
   let catalogLimit = CATALOG_PAGE;
   let catalogCardKey = null;
@@ -3243,10 +3244,7 @@
       $('#watch-editor-title').focus();
       status.textContent = 'Removed from Watchlist.';
     });
-    on('#watch-search', 'click', () => {
-      switchTab('catalog');
-      $('#catalog-query').focus({ preventScroll: true });
-    });
+    on('#watch-search', 'click', openCatalogSearch);
     on('#watch-results', 'click', event => {
       const button = event.target.closest('[data-watch-edit], [data-watch-remove]');
       if (!button) return;
@@ -3456,11 +3454,11 @@
     $('#library-list').innerHTML = shown.map(row => {
       const status = row.failed ? row.cardCount ? ' · Saved cards · Refresh unavailable' : ' · Could not load this set' : row.saved ? ' · Saved grouping' : '';
       const counts = row.failed && !row.cardCount ? 'Card listings unavailable' : `${row.cardCount.toLocaleString()} card ${row.cardCount === 1 ? 'listing' : 'listings'}`;
-      return `<button class="library-row" type="button" data-library-group="${esc(row.key)}"${row.cardCount ? '' : ' disabled'}>
+      return `<button class="library-row" type="button" data-library-group="${esc(row.key)}"${row.cardCount || row.productCount ? '' : ' disabled'}>
         <span class="library-code" aria-hidden="true">${esc(row.code)}</span>
         <span class="library-row-body"><strong>${esc(row.name)}</strong><span>${esc(row.code)} · ${esc(row.category)}</span>
-        <small>${counts}${row.productCount ? ` · ${row.productCount} sealed listings` : ''}${esc(status)}${!row.failed && !row.cardCount && row.productCount ? ' · Sealed products only; no cards to browse' : ''}</small></span>
-        <span class="library-chevron" aria-hidden="true">${row.cardCount ? '›' : '—'}</span></button>`;
+        <small>${counts}${row.productCount ? ` · ${row.productCount} sealed listings` : ''}${esc(status)}${!row.failed && !row.cardCount && row.productCount ? ' · Sealed products only' : ''}</small></span>
+        <span class="library-chevron" aria-hidden="true">${row.cardCount || row.productCount ? '›' : '—'}</span></button>`;
     }).join('') || '<p class="library-empty">No sets in this category are available in the loaded catalog.</p>';
     $('#library-note').textContent = rows.some(row => row.saved)
       ? 'Saved groupings are shown while exact catalog groups refresh. Your cards and collection remain available in Search.'
@@ -3470,122 +3468,146 @@
 
   function openLibraryGroup(key) {
     const row = NAV.libraryRows(S.cards, S.catalogGroups, S.products).find(row => row.key === key);
-    if (!row?.cardCount) return;
-    S.catalogScope = key; S.catalogScopeInfo = row; S.catalogReturn = 'library';
-    $('#catalog-query').value = '';
-    for (const filter of catalogFilters) $('#catalog-' + filter).value = '';
-    switchTab('catalog');
-    $('#catalog-set').value = 'scope:' + key;
-    catalogLimit = CATALOG_PAGE; renderCatalogResults();
+    if (!row || !(row.cardCount || row.productCount)) return;
+    saveRouteEntry();
+    if (S.setBrowse.key !== key) {
+      S.setBrowse = {key,info:row,kind:row.cardCount ? 'cards':'sealed',query:'',rarity:'',type:'',color:'',sort:'number',limit:CATALOG_PAGE};
+      S.routeScroll.set = 0;
+    }
+    switchTab('set');
   }
 
   function openCatalogSearch() {
+    saveRouteEntry();
     S.catalogReturn = S.tab === 'catalog' ? S.catalogReturn : S.tab;
-    S.catalogScope = null;
-    $('#catalog-set').value = '';
     switchTab('catalog');
     $('#catalog-query').focus({ preventScroll: true });
   }
 
+  function ensureCatalogIndex() {
+    if (S.catalogIndex) return;
+    const codes=new Map(S.catalogGroups.map(group=>[String(group.group),group.abbreviation || group.short || group.name]));
+    S.catalogIndex = S.cards.map(card => ({card,badge:E.rarityBadge(card),name:searchWords(card.card_name),
+      sourceCode:codes.get(String(card.groupId)) || card.originSet || card.set_id,
+      number:searchWords(NAV.printedNumber(card)).replace(/ /g,''),title:C.cardTitle(card.card_name,card.card_set_id),
+      terms:searchWords([card.card_name,card.card_set_id,card.rulesText,card.subtypes,card.attribute].join(' '))}));
+  }
+
+  function browseOptions(prefix, rows) {
+    const distinct = values => [...new Set(values.filter(Boolean))].sort().map(value => [value,value]);
+    catalogOptions($('#'+prefix+'-rarity'), [['','All rarities'],...distinct(rows.map(row=>row.badge.label))]);
+    catalogOptions($('#'+prefix+'-type'), [['','All types'],...distinct(rows.map(row=>row.card.card_type))]);
+    catalogOptions($('#'+prefix+'-color'), [['','All colors'],...['Red','Green','Blue','Purple','Black','Yellow'].map(v=>[v,v])]);
+  }
+
+  function restoreBrowseControls(prefix, state) {
+    for (const key of ['query','rarity','type','color','sort']) $('#'+prefix+'-'+key).value = state[key] || '';
+    if (prefix === 'catalog') { $('#catalog-set').value = state.group ? 'scope:'+state.group : ''; $('#catalog-text').checked=!!state.includeText; }
+  }
+
+  function readBrowseControls(prefix, state) {
+    for (const key of ['query','rarity','type','color','sort']) state[key] = $('#'+prefix+'-'+key).value;
+    if (prefix === 'catalog') { state.group=$('#catalog-set').value.replace(/^scope:/,''); state.includeText=$('#catalog-text').checked; }
+  }
+
   function renderCatalog() {
-    const sets = browseSets();
-    const setLabels = new Map(sets.map(set => [set.id, set.name]));
-    if (!S.catalogIndex) {
-      S.catalogIndex = S.cards.map(card => {
-        const badge = E.rarityBadge(card);
-        const name = searchWords(card.card_name);
-        const number = searchWords(card.card_set_id).replace(/ /g, '');
-        return {
-          card, badge, name, number, title: C.cardTitle(card.card_name, card.card_set_id),
-          terms: searchWords([card.card_name, card.card_set_id, card.set_id,
-            card.set_name, setLabels.get(card.set_id), badge.label, card.card_type,
-            card.subtypes, card.attribute, card.rulesText].join(' '))
-        };
-      });
-    }
-    const distinct = values => [...new Set(values.filter(Boolean))].sort().map(value => [value, value]);
-    const rows = S.catalogIndex;
-    const scope = S.catalogScope && (NAV.libraryRows(S.cards, S.catalogGroups, S.products).find(row => row.key === S.catalogScope)
-      || (S.catalogScopeInfo?.key === S.catalogScope ? S.catalogScopeInfo : null));
-    catalogOptions($('#catalog-set'), [['', 'All sets'], ...sets.map(set => [set.id, set.short + ' · ' + set.name]),
-      ...(scope ? [['scope:' + scope.key, scope.code + ' · ' + scope.name]] : [])]);
-    catalogOptions($('#catalog-rarity'), [['', 'All rarities'], ...distinct(rows.map(row => row.badge.label))]);
-    catalogOptions($('#catalog-type'), [['', 'All types'], ...distinct(rows.map(row => row.card.card_type))]);
-    catalogOptions($('#catalog-color'), [['', 'All colors'], ...distinct(['Red', 'Green', 'Blue', 'Purple', 'Black', 'Yellow'])]);
-    $('#catalog-date').textContent = catalogDate();
-    $('#featured-cards').innerHTML = featuredPrintings.map(key => {
-      const card = S.byKey[key];
-      if (!card?.card_image) return '';
-      return `<button class="featured-card" type="button" data-key="${esc(key)}"
-        aria-label="View ${esc(card.card_name)}">${cardArt(card)}</button>`;
-    }).join('');
+    ensureCatalogIndex();
+    const groups=NAV.libraryRows(S.cards,S.catalogGroups,S.products).filter(row=>row.cardCount);
+    catalogOptions($('#catalog-set'), [['','All sets'],...groups.map(row=>['scope:'+row.key,row.code+' · '+row.name])]);
+    browseOptions('catalog',S.catalogIndex);
+    restoreBrowseControls('catalog',S.searchBrowse);
+    catalogLimit=S.searchBrowse.limit;
+    $('#catalog-date').textContent=catalogDate();
     renderCatalogResults();
     if ($('#catalog-dialog').open) renderCatalogCard();
   }
 
-  function renderCatalogResults(append = false) {
-    const [set, rarity, type, color] = catalogFilters.map(filter => $('#catalog-' + filter).value);
-    const query = searchWords($('#catalog-query').value);
-    const tokens = query ? query.split(' ') : [];
-    const code = query.replace(/ /g, '');
-    const sort = $('#catalog-sort').value;
-    const matches = [];
-    const rows = S.catalogIndex || [];
-    const matchesIdentity = row => row.number.startsWith(code) || tokens.every(token => row.name.includes(token));
-    const identitySearch = query && rows.some(matchesIdentity);
-    for (const row of rows) {
-      const { card } = row;
-      if (set && (set.startsWith('scope:') ? !NAV.matchesGroup(card, set.slice(6)) : card.set_id !== set) || rarity && row.badge.label !== rarity ||
-          type && card.card_type !== type || color && !hasColor(card, color)) continue;
-      let score = 0;
-      if (query) {
-        if (code === row.number) score = 4;
-        else if (query === row.name) score = 3;
-        else if (row.name.startsWith(query) || row.number.startsWith(code)) score = 2;
-        else if (identitySearch ? matchesIdentity(row) : tokens.every(token => row.terms.includes(token))) score = 1;
-        else continue;
-      }
-      matches.push({ row, score });
+  function browseCardTile(row, textOnly=false, showSource=false) {
+    const {card}=row;
+    return `<button class="catalog-tile" type="button" data-key="${esc(E.cardKey(card))}">
+      <span class="catalog-frame">${cardArt(card,'catalog-art')}</span><span class="catalog-tile-body">
+      <span class="catalog-tile-number">${esc(NAV.printedNumber(card) || (card.rarity==='DON' ? 'DON!!':'No printed number'))}</span><strong>${esc(row.title)}</strong>
+      ${showSource ? `<span class="browse-source">${esc(row.sourceCode || card.originSet || card.set_id)}</span>`:''}
+      ${textOnly ? '<span class="browse-text-match">Rules / attribute match</span>':''}
+      <span class="catalog-tile-price">${card.market_price>0 ? E.money(card.market_price):'Unpriced'}</span></span></button>`;
+  }
+
+  function renderBrowseGrid(prefix, matches, limit, append=false) {
+    $('#'+prefix+'-count').textContent=matches.length ? `${Math.min(limit,matches.length).toLocaleString()} of ${matches.length.toLocaleString()} listings`:'No matching listings';
+    const grid=$('#'+prefix+'-grid'), start=append ? grid.children.length:0;
+    const markup=matches.slice(start,limit).map(item=>browseCardTile(item.row,item.textOnly,prefix==='catalog')).join('');
+    if (append) { grid.insertAdjacentHTML('beforeend',markup); grid.children[start]?.focus(); }
+    else grid.innerHTML=markup || '<p class="catalog-empty">No matches. Try another name, number, or filter.</p>';
+    $('#'+prefix+'-more').hidden=matches.length<=limit;
+  }
+
+  function renderCatalogResults(append=false) {
+    const state=S.searchBrowse;
+    readBrowseControls('catalog',state);state.limit=catalogLimit;
+    const matches=NAV.browseRows(S.catalogIndex || [],state);
+    const count=['group','rarity','type','color'].filter(key=>state[key]).length;
+    $('#catalog-filter-count').textContent=count ? '('+count+')':'';
+    $('#catalog-clear').hidden=!count;
+    $('#catalog-results-title').textContent=state.query ? 'Search results':'Cards';
+    renderBrowseGrid('catalog',matches,state.limit,append);
+  }
+
+  function renderSet() {
+    ensureCatalogIndex();
+    const state=S.setBrowse;
+    const row=NAV.libraryRows(S.cards,S.catalogGroups,S.products).find(row=>row.key===state.key) || state.info;
+    $('#set-title').textContent=row?.name || 'Set unavailable';
+    $('#set-code').textContent=row?.code || '';
+    $('#shell-title').textContent=row?.code || 'Set';
+    $('#set-note').textContent=row?.failed ? 'Refresh unavailable. Showing saved listings.' : row?.saved ? 'Saved grouping; exact catalog metadata is unavailable.' : 'Browse cards and sealed products from this catalog group.';
+    const cards=(S.catalogIndex || []).filter(row=>NAV.matchesGroup(row.card,state.key || ''));
+    const products=S.products.filter(product=>NAV.matchesGroup(product,state.key || ''));
+    $('#set-cards-count').textContent='('+cards.length+')';$('#set-sealed-count').textContent='('+products.length+')';
+    $$('#set-tabs button').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.kind===state.kind)));
+    if(state.kind==='sealed' && state.sort==='number')state.sort='name';
+    browseOptions('set',cards);restoreBrowseControls('set',state);
+    $('#set-filters').hidden=state.kind==='sealed';
+    $('#set-sort option[value="number"]').hidden=state.kind==='sealed';
+    $('#set-sort option[value="number"]').disabled=state.kind==='sealed';
+    $('#set-sort option[value="name"]').textContent=state.kind==='sealed' ? 'Product name':'Name';
+    $('#set-date').textContent=catalogDate();
+    renderSetResults();
+  }
+
+  function renderSetResults(append=false) {
+    const state=S.setBrowse;readBrowseControls('set',state);
+    $('#set-filter-count').textContent=['rarity','type','color'].filter(key=>state[key]).length || '';
+    const baseCards=(S.catalogIndex || []).filter(row=>NAV.matchesGroup(row.card,state.key || ''));
+    const baseProducts=S.products.filter(product=>NAV.matchesGroup(product,state.key || ''));
+    if (!(state.kind==='sealed' ? baseProducts:baseCards).length) {
+      const group=NAV.libraryRows(S.cards,S.catalogGroups,S.products).find(row=>row.key===state.key) || state.info;
+      const noun=state.kind==='sealed' ? 'sealed product':'card';
+      const message=group?.failed ? `${state.kind==='sealed' ? 'Sealed product':'Card'} listings unavailable. This group could not refresh.`
+        : `No ${noun} listings available for this group.`;
+      const other=state.kind==='sealed' ? baseCards.length ? ' Browse the Cards tab for card listings.':''
+        : baseProducts.length ? ' Browse the Sealed tab for sealed products.':'';
+      $('#set-count').textContent=message;
+      $('#set-grid').innerHTML=`<p class="catalog-empty">${message}${other}</p>`;
+      $('#set-more').hidden=true;
+      return;
     }
-    matches.sort((a, b) => {
-      const first = a.row.card;
-      const second = b.row.card;
-      const byName = () => first.card_name.localeCompare(second.card_name) ||
-        a.row.number.localeCompare(b.row.number);
-      if (sort === 'name') return byName();
-      if (sort === 'match' && a.score !== b.score) return b.score - a.score;
-      const priceA = first.market_price || 0;
-      const priceB = second.market_price || 0;
-      if (!priceA || !priceB) return Number(!!priceB) - Number(!!priceA) || byName();
-      return (sort === 'price-low' ? priceA - priceB : priceB - priceA) || byName();
-    });
-    const count = [set, rarity, type, color].filter(Boolean).length;
-    $('#catalog-results-title').textContent = !query ? 'Browse cards' :
-      (!identitySearch && matches.length ? 'Card text matches' : 'Search results');
-    $('#catalog-filter-count').textContent = count ? '(' + count + ')' : '';
-    $('#catalog-clear').hidden = count === 0;
-    $('#catalog-count').textContent = matches.length
-      ? `${Math.min(catalogLimit, matches.length).toLocaleString()} of ${matches.length.toLocaleString()} printings`
-      : 'No matching cards';
-    const grid = $('#catalog-grid');
-    const start = append ? grid.children.length : 0;
-    const markup = matches.slice(start, catalogLimit).map(({ row }) => {
-      const { card } = row;
-      return `<button class="catalog-tile" type="button" data-key="${esc(E.cardKey(card))}">
-        <span class="catalog-frame">${cardArt(card, 'catalog-art')}${rarityChip(card)}</span>
-        <span class="catalog-tile-body">
-          <span class="catalog-tile-number">${esc(card.card_set_id || card.set_id)}</span>
-          <strong>${esc(row.title)}</strong>
-          <span class="catalog-tile-meta">${esc(card.set_name || setName(card.set_id))}</span>
-          <span class="catalog-tile-price">${catalogPrice(card.market_price)}</span>
-        </span>
-      </button>`;
-    }).join('');
-    if (append) {
-      grid.insertAdjacentHTML('beforeend', markup);
-      grid.children[start]?.focus();
-    } else grid.innerHTML = markup || '<p class="catalog-empty">No matching cards. Try a different name, card number, or filter.</p>';
-    $('#catalog-more').hidden = matches.length <= catalogLimit;
+    if (state.kind!=='sealed') {
+      renderBrowseGrid('set',NAV.browseRows(S.catalogIndex || [],{...state,group:state.key}),state.limit,append);
+      return;
+    }
+    const rows=S.products.filter(product=>NAV.matchesGroup(product,state.key || '')).map(product=>({card:{...product,card_name:product.name},
+      name:searchWords(product.name),number:'',terms:'',badge:{label:''}}));
+    const matches=NAV.browseRows(rows,{query:state.query,sort:state.sort});
+    $('#set-count').textContent=matches.length ? `${Math.min(state.limit,matches.length)} of ${matches.length} sealed listings`:'No matching sealed products';
+    const grid=$('#set-grid'),start=append ? grid.children.length:0;
+    const markup=matches.slice(start,state.limit).map(({row:{card:p}})=>`<article class="catalog-tile sealed-tile">
+      <span class="catalog-frame">${p.image ? `<img src="${esc(p.image)}" alt="${esc(p.name)}" loading="lazy">`:'<span class="noart">No product image</span>'}</span>
+      <div class="catalog-tile-body"><strong>${esc(p.name)}</strong><span class="catalog-tile-price">${p.market_price>0 ? E.money(p.market_price):'Unpriced'}</span>
+      <button class="btn small" type="button" data-sealed-browse="${esc(p.id)}">Price history</button>
+      ${/^https?:\/\//i.test(p.buy_url || '') ? `<a href="${esc(p.buy_url)}" target="_blank" rel="noopener noreferrer">View product ↗</a>`:''}</div></article>`).join('');
+    if (append) grid.insertAdjacentHTML('beforeend',markup);
+    else grid.innerHTML=markup || '<p class="catalog-empty">No sealed products match this search.</p>';
+    $('#set-more').hidden=matches.length<=state.limit;
   }
 
   function renderCatalogCard() {
@@ -4246,9 +4268,10 @@
     compact.addEventListener('change', syncFilters);
     const reset = () => {
       catalogLimit = CATALOG_PAGE;
-      renderCatalogResults();
+      renderCatalogResults();saveRouteEntry();
     };
     on('#catalog-query', 'input', reset);
+    on('#catalog-text','change',reset);
     for (const filter of [...catalogFilters, 'sort']) on('#catalog-' + filter, 'change', reset);
     on('#catalog-clear', 'click', () => {
       for (const filter of catalogFilters) $('#catalog-' + filter).value = '';
@@ -4257,16 +4280,34 @@
     });
     on('#catalog-more', 'click', () => {
       catalogLimit += CATALOG_PAGE;
-      renderCatalogResults(true);
+      renderCatalogResults(true);saveRouteEntry();
     });
     on('#catalog-grid', 'click', event => {
       const tile = event.target.closest('button[data-key]');
       if (!tile) return;
       openCatalogCard(tile.dataset.key);
     });
-    on('#featured-cards', 'click', event => {
-      const tile = event.target.closest('button[data-key]');
-      if (tile) openCatalogCard(tile.dataset.key);
+    const resetSet=()=>{ S.setBrowse.limit=CATALOG_PAGE;renderSetResults();saveRouteEntry(); };
+    on('#set-query','input',resetSet);
+    for(const filter of ['rarity','type','color','sort']) on('#set-'+filter,'change',resetSet);
+    on('#set-clear','click',()=>{ for(const key of ['rarity','type','color']) $('#set-'+key).value=''; resetSet(); });
+    on('#set-tabs','click',event=>{
+      const button=event.target.closest('[data-kind]');
+      if(!button || !['cards','sealed'].includes(button.dataset.kind))return;
+      readBrowseControls('set',S.setBrowse);S.setBrowse.kind=button.dataset.kind;S.setBrowse.limit=CATALOG_PAGE;renderSet();saveRouteEntry();
+    });
+    on('#set-more','click',()=>{S.setBrowse.limit+=CATALOG_PAGE;renderSetResults(true);saveRouteEntry();});
+    on('#set-grid','click',event=>{
+      const card=event.target.closest('button[data-key]');
+      if(card) {openCatalogCard(card.dataset.key);return;}
+      const sealed=event.target.closest('[data-sealed-browse]');
+      const product=sealed && S.products.find(p=>String(p.id)===sealed.dataset.sealedBrowse && NAV.matchesGroup(p,S.setBrowse.key));
+      if(!product)return;
+      $('#sealed-history-title').textContent=product.name;
+      $('#sealed-history-dialog').showModal();
+      const chart=$('#sealed-history-chart');
+      if(product.printing==null)chart.textContent='Refresh card data to identify this product for the chart.';
+      else showPriceHistory(chart,product.id,[product.printing]);
     });
     on('#catalog-close', 'click', () => $('#catalog-dialog').close());
     on('#sealed-history-close', 'click', () => $('#sealed-history-dialog').close());
@@ -4300,9 +4341,21 @@
 
   /* =============================================================== SHELL == */
 
+  function routeSnapshot() {
+    return {oqRoute:S.tab,oqReturn:S.catalogReturn,oqSet:{...S.setBrowse},oqSearch:{...S.searchBrowse},
+      oqCategory:S.libraryCategory,oqScroll:window.scrollY || 0};
+  }
+
+  function saveRouteEntry() {
+    if (['catalog','set'].includes(S.tab)) readBrowseControls(S.tab==='set' ? 'set':'catalog',S.tab==='set' ? S.setBrowse:S.searchBrowse);
+    S.routeScroll[S.tab]=window.scrollY || 0;
+    if (window.history?.state?.oqRoute) window.history.replaceState(routeSnapshot(),'',location.href);
+  }
+
   function switchTab(tab, remember = true) {
     tab = Object.hasOwn(NAV.routes, tab) ? tab : 'library';
-    if (S.tab === 'library') S.libraryScroll = window.scrollY || 0;
+    if (remember) saveRouteEntry();
+    const previous=S.tab;
     S.tab = tab;
     const primary = NAV.primaryRoute(tab);
     $$('#tabs button').forEach(button => {
@@ -4313,19 +4366,16 @@
     document.body.dataset.page = tab;
     $('#shell-title').textContent = NAV.routes[tab];
     const back = $('#shell-back');
-    back.hidden = !['catalog', 'more', 'watchlist', 'rip', 'sets', 'settings'].includes(tab);
-    const destination = tab === 'catalog' ? S.catalogReturn || 'library' : tab === 'more' ? 'library' : 'more';
+    back.hidden = !['catalog','set','more','watchlist','rip','sets','settings'].includes(tab);
+    const destination = tab === 'catalog' ? S.catalogReturn || 'library' : tab === 'set' || tab === 'more' ? 'library' : 'more';
     back.setAttribute('aria-label', 'Back to ' + NAV.routes[destination]);
-    const history = window.history;
-    if (history && (!history.state?.oqRoute || remember && (history.state.oqRoute !== tab || history.state.oqScope !== S.catalogScope || history.state.oqReturn !== S.catalogReturn))) {
-      const method = history.state?.oqRoute ? 'pushState' : 'replaceState';
-      history[method]({ ...history.state, oqRoute: tab, oqScope: S.catalogScope, oqReturn: S.catalogReturn,
-        oqScopeInfo: S.catalogScopeInfo || null }, '', location.href);
+    const history=window.history;
+    if (history && (!history.state?.oqRoute || remember && (previous!==tab || tab==='set'))) {
+      const method=history.state?.oqRoute ? 'pushState':'replaceState';
+      history[method]({...routeSnapshot(),oqScroll:S.routeScroll[tab] || 0},'',location.href);
     }
-    renderActive();
-    wireCollapsibles();
-    window.scrollTo({ top: tab === 'library' ? S.libraryScroll || 0 : 0, behavior: 'instant' });
-
+    renderActive();wireCollapsibles();
+    window.scrollTo({top:S.routeScroll[tab] || 0,behavior:'instant'});
   }
 
   /**
@@ -4336,7 +4386,7 @@
   function renderActive() {
     const fns = {
       library: renderLibrary,
-      catalog: renderCatalog,
+      catalog: renderCatalog, set: renderSet,
       watchlist: refreshWatchlist,
       rip: renderRip, collection: renderCollection,
       sets: renderSets, signals: renderSignals, settings: renderSettings
@@ -4418,7 +4468,7 @@
     tabs.forEach(button => { if (button.dataset.tab) button.addEventListener('click', () => switchTab(button.dataset.tab)); });
     on('#nav-search', 'click', openCatalogSearch);
     on('#shell-back', 'click', () => {
-      const destination = S.tab === 'catalog' ? S.catalogReturn || 'library' : S.tab === 'more' ? 'library' : 'more';
+      const destination = S.tab === 'catalog' ? S.catalogReturn || 'library' : ['set','more'].includes(S.tab) ? 'library' : 'more';
       switchTab(destination);
       $('#tabs [aria-current="page"]')?.focus({ preventScroll: true });
     });
@@ -4428,16 +4478,30 @@
       if (button && NAV.categories.includes(button.dataset.category)) { S.libraryCategory = button.dataset.category; renderLibrary(); }
     });
     on('#library-list', 'click', event => { const button = event.target.closest('[data-library-group]'); if (button) openLibraryGroup(button.dataset.libraryGroup); });
+    let scrollSaveTimer;
+    window.addEventListener('scroll',()=>{
+      clearTimeout(scrollSaveTimer);
+      scrollSaveTimer=setTimeout(()=>{
+        if(window.history?.state?.oqRoute===S.tab) saveRouteEntry();
+      },100);
+    },{passive:true});
     window.addEventListener('popstate', event => {
-      S.catalogScope = event.state?.oqScope || null;
-      S.catalogScopeInfo = event.state?.oqScopeInfo || null;
-      S.catalogReturn = event.state?.oqReturn || 'library';
-      switchTab(event.state?.oqRoute || 'library', false);
-      if (S.tab === 'catalog' && S.catalogScope) { $('#catalog-set').value = 'scope:' + S.catalogScope; renderCatalogResults(); }
+      const entry=event.state || {};
+      S.catalogReturn=entry.oqReturn || 'library';
+      if (entry.oqSet) S.setBrowse={...entry.oqSet};
+      if (entry.oqSearch) S.searchBrowse={...entry.oqSearch};
+      if (entry.oqCategory) S.libraryCategory=entry.oqCategory;
+      const route=entry.oqRoute || 'library';
+      S.routeScroll[route]=entry.oqScroll || 0;
+      switchTab(route,false);
     });
     document.addEventListener('keydown', event => {
       if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
-      if (['catalog', 'more'].includes(S.tab)) { event.preventDefault(); switchTab('library'); $('#tab-library').focus(); }
+      if (['catalog','set','more'].includes(S.tab)) {
+        event.preventDefault();
+        switchTab(S.tab==='catalog' ? S.catalogReturn || 'library':'library');
+        $('#tabs [aria-current="page"]')?.focus({preventScroll:true});
+      }
     });
     on('#collection-mode', 'click', event => {
       const button = event.target.closest('[data-binder-mode]');

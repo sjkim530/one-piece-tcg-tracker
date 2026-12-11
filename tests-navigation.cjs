@@ -40,15 +40,16 @@ function routesHarness() {
   const tabs = ['library','collection','signals','more'].map(route => node({dataset:{tab:route}}));
   tabs.splice(2,0,node({dataset:{action:'scan'}}));
   const views = Object.keys(NAV.routes).map(route => node({dataset:{view:route}}));
-  const state = {tab:'library',cards:[],catalogGroups:[],products:[],catalogScope:null,catalogReturn:'library'};
+  const state = {tab:'library',cards:[],catalogGroups:[],products:[],catalogScope:null,catalogReturn:'library',routeScroll:{},searchBrowse:{query:'',group:'',rarity:'',type:'',color:'',sort:'match',limit:48},setBrowse:{key:null,query:'',rarity:'',type:'',color:'',sort:'number',kind:'cards',limit:48}};
   const history = { state:null, pushState(value) { this.state=value;entries.push(value); }, replaceState(value) { this.state=value;entries.push(value); } };
   const context = vm.createContext({ NAV, S:state, $, $$:selector => selector==='#tabs button'?tabs:views,
     document:{body:{dataset:{}}}, window:{history,scrollY:0,scrollTo(options){scrolls.push(options.top);},addEventListener(type,fn){listeners[type]=fn;}}, location:{href:'http://localhost/'},
     renderActive:()=>renders.push(state.tab),wireCollapsibles(){},renderCatalogResults(){},catalogFilters:['set','rarity','type','color'],CATALOG_PAGE:48 });
-  const start=app.indexOf('  function switchTab('),end=app.indexOf('  function renderActive(',start);
-  const open=app.slice(app.indexOf('  function openLibraryGroup('),app.indexOf('  function renderCatalog()'));
+  const start=app.indexOf('  function routeSnapshot('),end=app.indexOf('  function renderActive(',start);
+  const open=app.slice(app.indexOf('  function openLibraryGroup('),app.indexOf('  function ensureCatalogIndex()'));
+  const controls=app.slice(app.indexOf('  function readBrowseControls('),app.indexOf('  function renderCatalog()'));
   const pop=app.slice(app.indexOf("    window.addEventListener('popstate'"),app.indexOf("    document.addEventListener('keydown'",app.indexOf("    window.addEventListener('popstate'")));
-  vm.runInContext('let catalogLimit=48;\n'+app.slice(start,end)+'\n'+open+'\n'+pop+'\nthis.api={switchTab,openLibraryGroup,openCatalogSearch};',context);
+  vm.runInContext('let catalogLimit=48;\n'+app.slice(start,end)+'\n'+controls+'\n'+open+'\n'+pop+'\nthis.api={switchTab,openLibraryGroup,openCatalogSearch};',context);
   return { ...context.api,S:state,$,tabs,views,history,entries,renders,scrolls,pop:entry=>{history.state=entry;listeners.popstate({state:entry});},context };
 }
 
@@ -111,29 +112,19 @@ test('primary routing keeps the new Sets library distinct from Opening Analysis 
   assert.match(html,/id="nav-scan"[^>]*data-action="scan"/);assert.doesNotMatch(html,/id="nav-toggle"/);
 });
 
-test('exact-group entry clears only catalog filters and browser Back restores its own return destination', () => {
-  const h=routesHarness(),oldGroups=h.S.catalogGroups,collections=[{id:'keep',name:'Keeping'}];h.S.cols=collections;
+test('set browsing and Search preserve independent controls, history snapshots and return scroll', () => {
+  const h=routesHarness();h.S.cols=[{id:'keep'}];
   h.S.cards=[{id:1,groupId:'a',set_id:'PROMO',set_name:'Promo A'}];h.S.catalogGroups=[{group:'a',name:'Promo A',abbreviation:'OP-PR'}];
-  h.switchTab('collection');h.openCatalogSearch();const fromCollection=h.history.state;
-  assert.equal(fromCollection.oqReturn,'collection');
-  h.switchTab('library');h.context.window.scrollY=540;h.$('#catalog-query').value='unrelated';h.openLibraryGroup('group:a');const fromSets=h.history.state;
-  assert.equal(h.$('#catalog-query').value,'');assert.equal(h.$('#catalog-set').value,'scope:group:a');assert.equal(fromSets.oqReturn,'library');
-  h.pop(fromCollection);assert.equal(h.S.tab,'catalog');assert.equal(h.$('#shell-back').attrs['aria-label'],'Back to Collection');
-  h.pop(fromSets);assert.equal(h.S.catalogScope,'group:a');assert.equal(h.$('#shell-back').attrs['aria-label'],'Back to Sets');
-  h.context.window.scrollY=0;h.switchTab('library');assert.equal(h.scrolls.at(-1),540,'return restores Sets scroll');
-  assert.equal(h.S.cols,collections);assert.equal(collections[0].name,'Keeping');assert.equal(oldGroups.length,0);
-});
-
-test('actual catalog renderer applies source-group filters rather than shared PROMO IDs or printed-number prefixes', () => {
-  const nodes=new Map(),$=selector=>{if(!nodes.has(selector))nodes.set(selector,node());return nodes.get(selector);};
-  const cards=[{id:'prb',groupId:'24305',set_id:'PRB-02',card_set_id:'OP09-057',card_name:'Cross Guild',market_price:3},
-    {id:'regular',groupId:'23589',set_id:'OP-09',card_set_id:'OP09-057',card_name:'Cross Guild',market_price:1}];
-  const context=vm.createContext({NAV,$,S:{catalogIndex:cards.map(card=>({card,badge:{label:'Rare'},name:'cross guild',number:'OP09057',title:card.card_name}))},
-    catalogFilters:['set','rarity','type','color'],catalogLimit:48,searchWords:v=>String(v||'').toLowerCase(),hasColor:()=>true,
-    esc:v=>String(v??''),E:{cardKey:c=>c.id},cardArt:()=>'',rarityChip:()=>'',catalogPrice:v=>String(v),setName:v=>v});
-  vm.runInContext(app.slice(app.indexOf('  function renderCatalogResults('),app.indexOf('  function renderCatalogCard('))+'\nthis.render=renderCatalogResults;',context);
-  $('#catalog-set').value='scope:group:24305';$('#catalog-sort').value='name';context.render();
-  assert.match($('#catalog-grid').innerHTML,/data-key="prb"/);assert.doesNotMatch($('#catalog-grid').innerHTML,/data-key="regular"/);
+  h.switchTab('library');h.context.window.scrollY=540;h.openLibraryGroup('group:a');
+  assert.equal(h.S.tab,'set');assert.equal(h.S.setBrowse.key,'group:a');
+  h.$('#set-query').value='Luffy';h.$('#set-sort').value='number';h.openCatalogSearch();
+  assert.equal(h.S.catalogReturn,'set');assert.equal(h.S.setBrowse.query,'Luffy');
+  h.$('#catalog-query').value='Zoro';h.$('#catalog-sort').value='name';
+  h.switchTab('collection');const searchEntry=h.entries.findLast(e=>e.oqRoute==='catalog');
+  h.pop(searchEntry);assert.equal(h.S.searchBrowse.query,'Zoro');assert.equal(h.S.setBrowse.query,'Luffy');
+  assert.equal(h.$('#shell-back').attrs['aria-label'],'Back to Set');
+  h.context.window.scrollY=0;h.switchTab('library');assert.equal(h.scrolls.at(-1),540);
+  assert.equal(h.S.cols[0].id,'keep');
 });
 
 test('library renders failed metadata as unavailable and sealed-only groups without fake completion', () => {
@@ -142,6 +133,7 @@ test('library renders failed metadata as unavailable and sealed-only groups with
     {group:'failed',name:'New group',abbreviation:'XY',failed:true},{group:'sealed',name:'Collection Sets',abbreviation:'OP-CS'}]};
   const context=vm.createContext({NAV,S,$,$$:()=>[],esc:v=>String(v??'')});
   vm.runInContext(app.slice(app.indexOf('  function renderLibrary('),app.indexOf('  function openLibraryGroup('))+'\nthis.render=renderLibrary;',context);context.render();
-  assert.match($('#library-list').innerHTML,/Card listings unavailable/);assert.match($('#library-list').innerHTML,/1 sealed listings/);assert.match($('#library-list').innerHTML,/Sealed products only; no cards to browse/);
+  assert.match($('#library-list').innerHTML,/Card listings unavailable/);assert.match($('#library-list').innerHTML,/1 sealed listings/);assert.match($('#library-list').innerHTML,/Sealed products only/);
+  assert.match($('#library-list').innerHTML,/data-library-group="group:sealed">/);
   assert.doesNotMatch($('#library-list').innerHTML,/0%|0\/0|Released|release date/);
 });
