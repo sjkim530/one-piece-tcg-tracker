@@ -116,7 +116,12 @@ test('visible context follows exact finish asynchronously and clears on loading,
   assert.doesNotMatch(gallery.innerHTML, /Decline|Gain|0\.0%/);
   h.run.signals.get(h.key('Foil')).priceContext = context;
   h.run.signals.get(h.key('Foil')).sellPath = 'percentile';
-  h.api.renderCollectionSignals(items); assert.match(gallery.innerHTML, /Gain \+18\.2% vs median/); assert.doesNotMatch(gallery.innerHTML, /Decline|milestone/);
+  h.api.renderCollectionSignals(items); assert.match(gallery.innerHTML, /\+18\.2% vs 30-day median/); assert.doesNotMatch(gallery.innerHTML, /Decline|milestone/);
+  h.run.signals.get(h.key('Foil')).sellPath = 'historical-gain';
+  h.api.renderCollectionSignals(items); assert.match(gallery.innerHTML, /\+18\.2% vs 30-day median/);
+  assert.equal((gallery.innerHTML.match(/<span>/g) || []).length, 1);
+  assert.doesNotMatch(gallery.innerHTML, /below 30-day high|milestone|profit on your purchase</);
+  h.run.signals.get(h.key('Foil')).sellPath = 'percentile';
   h.run.signals.get(h.key('Foil')).priceContext = { ...context, milestone: 0, nextPrice: 1150, gain: .1 };
   h.api.renderCollectionSignals(items); assert.match(gallery.innerHTML, /High historical price/);
   h.run.signals.get(h.key('Foil')).call = 'Buy Now'; h.api.renderCollectionSignals(items); assert.equal(gallery.innerHTML, '');
@@ -136,6 +141,8 @@ test('visible context follows exact finish asynchronously and clears on loading,
   assert.doesNotMatch(gallery.innerHTML, /Past window|Gain|Decline/);
   items[0].grader = 'PSA'; h.api.renderCollectionSignals(items); assert.equal(gallery.innerHTML, ''); delete items[0].grader;
   h.run.signals.get(h.key('Foil')).priceContext.day = day - 4;
+  h.api.renderCollectionSignals(items); assert.equal(gallery.innerHTML, '');
+  h.run.signals.get(h.key('Foil')).priceContext.day = day + 1;
   h.api.renderCollectionSignals(items); assert.equal(gallery.innerHTML, '');
   h.run.signals.clear(); h.api.renderCollectionSignals(items); assert.equal(normal.innerHTML, '');
   vm.runInContext('collectionHistoryRun={}', h.context); h.api.renderCollectionSignals(items); assert.equal(normal.innerHTML, '');

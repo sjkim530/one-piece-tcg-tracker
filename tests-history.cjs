@@ -224,6 +224,12 @@ test('card references reuse the full exact-finish market analysis, and stale/fut
   assert.match(current, /30-day high reference \$10.00/); assert.match(current, /90-day high reference \$10.00/);
   assert.match(current, /Foil/); assert.match(current, /Full recorded history is used regardless/);
   assert.equal($('#catalog-call').textContent, 'Sell');
+  const gainPoints = full.map(([date, price]) => [date, date === today ? 1541 : price]);
+  render(gainPoints);
+  assert.equal($('#catalog-call').textContent, 'Sell');
+  assert.equal($('#catalog-reason').textContent, 'Sell · +54.1% vs 30-day median');
+  assert.match($('#catalog-analysis-date').textContent, /Foil · Analyzed \$15\.41/);
+  assert.doesNotMatch($('#catalog-reason').textContent, /below|decline|profit/);
   const stale = render(full.map(([date, price]) => [date - 5, price]));
   assert.match(stale, /Stale quote; these are historical references/); assert.match(stale, /90-day high reference \$10.00/);
   assert.equal($('#catalog-call').textContent, 'Unavailable');

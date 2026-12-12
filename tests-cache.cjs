@@ -229,6 +229,8 @@ test('market summary cache rejects the prior schema or strategy before using gua
   const code = app.slice(app.indexOf('  function loadMarketSummary('), app.indexOf('  function summaryRow('));
   const day = Math.floor(Date.parse(updated) / 86400000);
   for (const [version, strategy, accepted] of [[7, 'bounded-sell-90d-v1', false], [7, market.strategy, false],
+    [8, 'near-high-sell-90d-v1', false], [8, market.strategy, false],
+    [market.summaryVersion, 'near-high-sell-90d-v1', false],
     [market.summaryVersion, 'bounded-sell-90d-v1', false], [market.summaryVersion, market.strategy, true]]) {
     const payload = { version, strategy, day, sourceUpdatedAt: updated, rows: {} };
     const context = vm.createContext({ S: { catalogFeed: { updated } }, OQ_MARKET: market,

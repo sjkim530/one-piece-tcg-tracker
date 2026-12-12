@@ -1,6 +1,30 @@
 # Card market backtest
 
-**Current strategy — `near-high-sell-90d-v1`, summary schema 8 (3.15.0):** The
+**Current strategy — `gain-taking-sell-90d-v1`, summary schema 9 (4.5.1):**
+Historical-gain Sell adds the S15 rule: a fresh positive exact-finish Market
+Price at least 15% above the prior 30-calendar-day median, rounded up to cents.
+The median excludes the analyzed date and needs 24 distinct prior quotes.
+The existing printed-rarity eligibility applies: C/UC are excluded, R needs
+$1, and SR/SEC/SP/TR/L/PR/DON qualify at any positive price. This path requires
+both existing high references and their coverage: 35 elapsed days / 24 recent
+quotes for the 30-day reference, and 95 elapsed days / 72 recent quotes for the
+90-day reference. Each usable rolling seven-day median needs four quotes.
+Market Price must be at least 95% of the 30-day high reference and 90% of the
+90-day high reference, inclusive. Prices above either reference qualify.
+Rise speed and the lowest listing, including a missing listing, do not affect
+this path. The 20% mark remains a stronger milestone; 15% is the Sell floor.
+
+This is the user's historical gain-taking preference, not a prediction of an
+imminent decline, an optimal threshold, or profit versus acquisition cost.
+The December 12 S15/S20 research was inspected retrospectively. Subsequent
+prices sometimes rose, especially among added signals priced at least $1;
+selling can forgo upside. Correlated cards/finishes, current-catalog selection,
+missing quotes, and limited forward cohorts constrain the study. No Buy or
+stabilization/listing threshold changed. Historical-gain Sell has priority,
+then the near-high path, then the existing percentile rules. Frozen earlier
+ledgers remain unchanged and are excluded from current-strategy forward stats.
+
+**Previous strategy — `near-high-sell-90d-v1`, summary schema 8 (3.15.0):** The
 near-high Sell path accepts Market Price at or below the 30-day high reference
 and no more than 5% below it, inclusive. Its latest weekly median can be
 falling, flat, or up to 2% above the prior weekly median. Every Sell path still
@@ -20,7 +44,7 @@ positive 0.68%. Flat weekly observations also showed weak decline prediction,
 including 1,601 observations with flat recent prices. These groups are allowed
 for the stated exit-price preference, not labeled weakening or proven optimal.
 Retrospective validation was already inspected and is not untouched research.
-The 15%/20% gain milestones remain informational, never automatic Sell rules.
+Under that previous strategy, 15%/20% gain milestones were informational.
 The strategy and schema change keep earlier frozen verdicts separate.
 
 **Previous strategy — `bounded-sell-90d-v1`, summary schema 7 (3.14.0):** Every
@@ -53,25 +77,24 @@ window, the verdict is Hold unless the unchanged Buy conditions qualify.
 That Hold does not predict recovery. The earlier uncapped research below does
 not validate the bounded strategy, and its frozen flags remain separated.
 
-Compact badges show one actual cause: recent-decline Sell uses its decline,
-an original percentile Sell may use a genuine gain of at least 15% versus
-the prior median, and a blocked late-exit Hold identifies the missed window.
-Other Buy/Hold badges have no extra context line. Detailed reference prices,
-15%/20% informational milestones, and percent changes appear only in the
-collapsed Price references section. No gain-only Sell path has been added.
+Compact badges show one actual cause: historical-gain Sell uses its gain
+versus the prior 30-day median, near-high Sell uses its high-reference position,
+and a blocked late-exit Hold identifies the failed high guard. Other Buy/Hold
+badges have no extra context line. The 20% milestone and reference definitions
+remain in expanded Price position / analysis details.
 
-Price references do not add a new trading rule. The
+The
 30-day median uses at least 24 distinct quotes on the 30 calendar dates before
 the latest quote, excluding the latest date. Signed median change compares
 Market Price with that baseline. Signed recent-high change compares it with
 the highest rolling seven-day median used by the recent-decline rule. These
 are different references, so one can be positive while the other is negative.
-The 15% and 20% marks are informational milestones; the displayed cent target
-rounds up. After 20%, no arbitrary higher target is invented. A strongly
-rising card may remain Hold even above 20%. The follow-up gain study did not
-support adding a gain-only Sell path: all four tested training profiles had
-positive product-weighted median 14-day returns after their gain triggers,
-which would cut winners short. The earlier `direct-sell-v1` strategy and
+The 15% floor and 20% milestone use rounded-up cent targets. After 20%, no
+arbitrary higher target is invented. A strongly rising card can qualify for
+historical-gain Sell when its eligibility, freshness, coverage, median gain,
+and both high guards pass. Earlier gain research found positive forward
+returns after gain triggers, which can cut winners short; the current policy
+accepts that tradeoff and does not claim predictive validation. The earlier `direct-sell-v1` strategy and
 schema 5 added uncapped exit/context data; current bounded flags are tracked
 separately without relabeling past verdicts.
 

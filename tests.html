@@ -867,15 +867,18 @@
   });
 
   describe('market verdict evidence');
-  it('shows exact 15/20 percent median milestones without making a rising card Sell', () => {
+  it('uses exact 15/20 percent median milestones for a guarded historical-gain Sell', () => {
     const prior = Array.from({ length: 30 }, (_, day) => [day, 10000]);
     eq(OQ_MARKET.priceContext(prior, 30, 11500).milestone, 15);
     eq(OQ_MARKET.priceContext(prior, 30, 12000).milestone, 20);
     eq(OQ_MARKET.priceContext(prior, 30, 12000).nextPrice, null);
     eq(OQ_MARKET.priceContext(prior.slice(-23), 30, 11500).gain, null);
-    const rising = Array.from({ length: 36 }, (_, day) => [day, day >= 29 ? 12500 : 10000, null]);
-    eq(OQ_MARKET.analyze(rising, 35, 'SR').call, 'Hold');
-    eq(OQ_MARKET.analyze(rising, 35, 'SR').priceContext.milestone, 20);
+    const rising = Array.from({ length: 96 }, (_, day) => [day, day >= 89 ? 12500 : 10000, null]);
+    eq(OQ_MARKET.analyze(rising, 95, 'SR').call, 'Sell Now');
+    eq(OQ_MARKET.analyze(rising, 95, 'SR').sellPath, 'historical-gain');
+    eq(OQ_MARKET.analyze(rising, 95, 'SR').priceContext.milestone, 20);
+    eq(OQ_MARKET.analyze(rising.slice(-36), 95, 'SR').call, 'Hold');
+    eq(OQ_MARKET.analyze(rising.map(point => [point[0], point[1] === 12500 ? 11499 : 10000, null]), 95, 'SR').call, 'Hold');
   });
   it('says Sell near the recent high with flat or slightly rising weekly medians and no listing', () => {
     const points = Array.from({ length: 96 }, (_, day) => [day, day >= 92 ? 9700 : 10000, null]);

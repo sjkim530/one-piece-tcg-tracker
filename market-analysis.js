@@ -3,8 +3,8 @@ const OQ_MARKET = (() => {
   'use strict';
 
   const defaultShipping = 500;
-  const summaryVersion = 8;
-  const strategy = 'near-high-sell-90d-v1';
+  const summaryVersion = 9;
+  const strategy = 'gain-taking-sell-90d-v1';
   const earlyExitConfirmations = 1;
   const tradeRarities = new Set(['R', 'SR', 'SEC', 'SP', 'TR', 'L', 'PR', 'DON']);
 
@@ -122,6 +122,8 @@ const OQ_MARKET = (() => {
       recentHighChange: earlyExit.ready ? earlyExit.drop === 0 ? 0 : -earlyExit.drop : null };
   }
 
+  const historicalGainReason = context => `Sell · +${(context.gain * 100).toFixed(1)}% vs 30-day median`;
+
   function ebaySoldSearch(card, printing) {
     const number = /^\d+$/.test(card.card_set_id) ? '' : card.card_set_id;
     const query = [card.card_name.replace(/[()]/g, ' '), number || card.set_name,
@@ -181,8 +183,15 @@ const OQ_MARKET = (() => {
     const earlyExit = recentExit(points, day, policy);
     const longerHigh = earlyExit.longerHigh;
     const context = priceContext(points, day, market, earlyExit);
-    const recentSellBlocked = policy.sellEligible && earlyExit.outsideWindow && market >= 100 && earlyExit.trendMet;
-    const longSellBlocked = policy.sellEligible && earlyExit.matched && longerHigh.ready && !longerHigh.withinCap;
+    const gainPriceMet = context?.price15 != null && market >= context.price15;
+    const historicalGain = { threshold: .15, median: context?.median ?? null, gain: context?.gain ?? null,
+      price: context?.price15 ?? null, milestone: context?.milestone ?? null, priceMet: gainPriceMet,
+      ready: context?.median > 0 && earlyExit.ready && longerHigh.ready,
+      triggered: policy.sellEligible && gainPriceMet && earlyExit.withinCap && longerHigh.withinCap };
+    const gainCandidate = policy.sellEligible && gainPriceMet;
+    const recentSellBlocked = policy.sellEligible && earlyExit.outsideWindow && (gainCandidate || market >= 100 && earlyExit.trendMet);
+    const longSellBlocked = policy.sellEligible && (earlyExit.matched || gainCandidate) && longerHigh.ready && !longerHigh.withinCap;
+    const gainMissingLongHistory = gainCandidate && !longerHigh.ready;
 
     const history = [];
     const quarter = [];
@@ -206,10 +215,13 @@ const OQ_MARKET = (() => {
     recent.push(market);
     const enoughFor30 = recent.length >= 4 && prior.length >= 4;
     const full = history.length >= 180 && quarter.length >= 60 && enoughFor30;
-    if (!full || !(low > 0)) {
+    if (!full || (!(low > 0) && !historicalGain.triggered)) {
+      if (historicalGain.triggered) return { ...policy, call: 'Sell Now', reason: historicalGainReason(context),
+        day, market, low, momentum: earlyExit.weekMomentum, horizon: 7, evidence: 'recent', earlyExit,
+        sellPath: 'historical-gain', sellEligible: true, eligible: true, priceContext: context, historicalGain };
       if (earlyExit.triggered) return { ...policy, call: 'Sell Now', reason: recentExitReason(earlyExit),
         day, market, low, momentum: earlyExit.weekMomentum, horizon: 7, evidence: 'recent', earlyExit,
-        sellPath: 'recent-decline', sellEligible: true, eligible: true, priceContext: context };
+        sellPath: 'recent-decline', sellEligible: true, eligible: true, priceContext: context, historicalGain };
       const horizon = enoughFor30 && (last40 >= 18 || full) ? 30 :
         last21 >= 10 && recent.length >= 4 && twoWeeksAgo.length >= 4 ? 14 : null;
       if (!horizon) {
@@ -222,10 +234,10 @@ const OQ_MARKET = (() => {
       else if (momentum >= .05) reason = 'Recent prices are rising. If you already own it, keep it for now. If you’re buying, wait for a pullback or more price history.';
       else if (momentum <= -.05) reason = 'Hold: keep the card for now and wait for prices to stabilize before buying. The Sell conditions are not met.';
       if (recentSellBlocked) reason = pastExitReason(earlyExit);
-      if (longSellBlocked || (policy.sellEligible && earlyExit.matched && !longerHigh.ready)) reason = longHighReason(longerHigh);
-      return { ...policy, call: 'Hold', reason, day, market, low, momentum, horizon, evidence: 'limited', earlyExit, priceContext: context,
+      if (longSellBlocked || gainMissingLongHistory || (policy.sellEligible && earlyExit.matched && !longerHigh.ready)) reason = longHighReason(longerHigh);
+      return { ...policy, call: 'Hold', reason, day, market, low, momentum, horizon, evidence: 'limited', earlyExit, priceContext: context, historicalGain,
         sellEligible: policy.sellEligible && earlyExit.withinCap && longerHigh.withinCap, sellBlockedByWindow: recentSellBlocked,
-        sellBlockedByLongHigh: longSellBlocked, sellMissingLongHistory: policy.sellEligible && earlyExit.matched && !longerHigh.ready };
+        sellBlockedByLongHigh: longSellBlocked, sellMissingLongHistory: gainMissingLongHistory || policy.sellEligible && earlyExit.matched && !longerHigh.ready };
     }
 
     const recentMedian = percentile(recent, .5);
@@ -254,10 +266,12 @@ const OQ_MARKET = (() => {
     const originalSellCandidate = policy.sellEligible && distinct && sell.priceMet && sell.trendMet && sell.listingMet;
     const sellBlockedByWindow = recentSellBlocked || (earlyExit.outsideWindow && originalSellCandidate);
     const sellBlockedByLongHigh = longSellBlocked || (originalSellCandidate && earlyExit.withinCap && longerHigh.ready && !longerHigh.withinCap);
-    const sellMissingLongHistory = policy.sellEligible && !longerHigh.ready && (earlyExit.matched || (originalSellCandidate && earlyExit.withinCap));
+    const sellMissingLongHistory = gainMissingLongHistory || policy.sellEligible && !longerHigh.ready && (earlyExit.matched || (originalSellCandidate && earlyExit.withinCap));
     let call = 'Hold';
     let reason = 'Keep the card or wait for a better entry. The price and trend do not support making a trade today.';
-    if (earlyExit.triggered) {
+    if (historicalGain.triggered) {
+      call = 'Sell Now'; reason = historicalGainReason(context);
+    } else if (earlyExit.triggered) {
       call = 'Sell Now'; reason = recentExitReason(earlyExit);
     } else if (!distinct) {
       reason = 'Prices have stayed too close together to justify a trade. Wait for a meaningful move.';
@@ -290,12 +304,12 @@ const OQ_MARKET = (() => {
       : earlyExit.outsideWindow ? 'Sell is unavailable beyond the 5% exit window.'
       : distinct ? policy.sellReason : 'The original Sell path needs distinct buy and sell thresholds.';
     return { call, reason, day, market, low, momentum, horizon: 30, evidence: 'full', year, recentRange,
-      ...policy, buyEligible, sellEligible: sellEligible || earlyExit.triggered, eligible: eligible || earlyExit.triggered,
-      earlyExit, priceContext: context, sellBlockedByWindow, sellBlockedByLongHigh, sellMissingLongHistory,
-      sellPath: call === 'Sell Now' ? earlyExit.triggered ? 'recent-decline' : 'percentile' : null,
+      ...policy, buyEligible, sellEligible: sellEligible || earlyExit.triggered || historicalGain.triggered, eligible: eligible || earlyExit.triggered || historicalGain.triggered,
+      earlyExit, priceContext: context, historicalGain, sellBlockedByWindow, sellBlockedByLongHigh, sellMissingLongHistory,
+      sellPath: call === 'Sell Now' ? historicalGain.triggered ? 'historical-gain' : earlyExit.triggered ? 'recent-decline' : 'percentile' : null,
       buyReason: distinct ? policy.buyReason : 'Buy needs distinct buy and sell thresholds.',
       originalSellReason,
-      sellReason: earlyExit.triggered ? recentExitReason(earlyExit) : originalSellReason, buy, sell };
+      sellReason: historicalGain.triggered ? historicalGainReason(context) : earlyExit.triggered ? recentExitReason(earlyExit) : originalSellReason, buy, sell };
   }
 
   function marketWindow(points, day) {
