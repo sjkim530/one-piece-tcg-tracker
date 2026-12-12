@@ -64,9 +64,11 @@ jobs:
           fi
       - name: Stage the public app
         run: |
-          for file in market-dashboard.js navigation.js app.js backup.js card-scan.js scan-vision.js scan-vision-worker.js collection.js data.js engine.js source.js market-analysis.js price-history.js sw.js; do node --check "$file" || exit 1; done
+          for file in market-dashboard.js navigation.js collection-progress.js transactions.js app.js backup.js card-scan.js scan-vision.js scan-vision-worker.js collection.js data.js engine.js source.js market-analysis.js price-history.js sw.js; do node --check "$file" || exit 1; done
           node tests-market.cjs
           node tests-collection-signals.cjs
+          node tests-completion.cjs
+          node tests-transactions.cjs
           node tests-card-metadata.cjs
           python3 tests-sync-metadata.py
           node tests-navigation.cjs
@@ -81,7 +83,7 @@ jobs:
           node tests-camera.cjs
           node tests-vision.cjs
           node build-market-summary.cjs _site/market-summary.json
-          cp index.html styles.css market-dashboard.js navigation.js app.js backup.js card-scan.js scan-vision.js scan-vision-worker.js collection.js data.js engine.js source.js market-analysis.js price-history.js sw.js manifest.json MARKET-BACKTEST.md _site/
+          cp index.html styles.css market-dashboard.js navigation.js collection-progress.js transactions.js app.js backup.js card-scan.js scan-vision.js scan-vision-worker.js collection.js data.js engine.js source.js market-analysis.js price-history.js sw.js manifest.json MARKET-BACKTEST.md _site/
           cp -r icons price-history scan-index _site/
           test "$(du -sb _site | cut -f1)" -lt 1000000000
       - uses: actions/upload-pages-artifact@v4

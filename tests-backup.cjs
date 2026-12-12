@@ -9,12 +9,15 @@ const path = require('node:path');
 function harness(options = {}) {
   let now = 0, sequence = 0, closed = 0, aborted = 0, writes = 0, lockCalls = 0, openCalls = 0, request;
   const timers = new Map(), reports = [];
-  const data = { cols: [], items: [], opens: [], watch: [], comps: [] };
+  const data = { cols: [], items: [], opens: [], watch: [], comps: [], transactions: [] };
   const hash = raw => crypto.createHash('sha256').update(raw).digest('hex');
-  const contents = JSON.stringify({ format: 'grand-line-vault', version: 1, savedAt: '2026-11-27T00:00:00.000Z', data }) + '\n';
+  const fileData = { ...data };
+  if (options.legacyFile) delete fileData.transactions;
+  const contents = JSON.stringify({ format: 'grand-line-vault', version: options.legacyFile ? 1 : 2,
+    savedAt: '2026-11-27T00:00:00.000Z', data: fileData }) + '\n';
   const handle = { name: 'backup.json',
     queryPermission: () => options.pendingPermission ? new Promise(() => {}) : Promise.resolve('granted'),
-    getFile: async () => ({ size: contents.length, text: async () => contents }),
+    getFile: async () => ({ size: contents.length, lastModified: 0, text: async () => contents }),
     createWritable: async () => ({
       write: async () => { writes++; if (options.pendingWrite) await new Promise(() => {}); if (options.failedWrite) throw Error('Disk full'); },
       close: async () => {}, abort: async () => { aborted++; }
@@ -49,6 +52,7 @@ function harness(options = {}) {
   if (!options.unsupported) window.showSaveFilePicker = async () => handle;
   const context = vm.createContext({ window, indexedDB, navigator, crypto: window.crypto, TextEncoder, AbortController,
     console, setTimeout(fn, ms) { timers.set(++sequence, { fn, at: now + ms }); return sequence; }, clearTimeout(id) { timers.delete(id); } });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, 'transactions.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, 'backup.js'), 'utf8'), context);
   const backup = vm.runInContext('OQ_BACKUP', context).create({ read: () => data, identity: () => 'device', status: state => reports.push(state) });
   async function flush() { for (let i = 0; i < 70; i++) await Promise.resolve(); }
@@ -75,6 +79,13 @@ test('supported browser reports off with no handle and ready only after a verifi
     await refresh;
     assert.equal(h.reports.at(-1).state, expected); assert.equal(h.stats().writes, 0);
   }
+});
+
+test('a matching legacy v1 file can be attached after canonical empty transactions are added', async () => {
+  const h = harness({ legacyFile: true, noHandle: true });
+  await h.backup.connect();
+  assert.equal(h.reports.at(-1).state, 'ready');
+  assert.equal(h.stats().writes, 0);
 });
 
 test('blocked or rejected IndexedDB reports error and never claims backup is on', async () => {

@@ -77,6 +77,7 @@ test('empty set tabs distinguish absent catalog listings, failed groups and filt
   const S={cards:[],catalogIndex:[],catalogGroups:[{group:'a',name:'Collection Sets',abbreviation:'OP-CS'}],
     setBrowse:{key:'group:a',kind:'cards',query:'',sort:'name',limit:48},products:[{id:'box',groupId:'a',name:'A Box'}]};
   const context=vm.createContext({NAV,S,$,readBrowseControls(){},searchWords:NAV.words,esc:String,E:{money:String},
+    OQ_COMPLETION:require('./collection-progress'),completionSnapshot:()=>({copies:new Map()}),
     renderBrowseGrid(prefix,matches){$('#set-grid').innerHTML=matches.length ? 'Cards':'Filtered-out matches';}});
   vm.runInContext(app.slice(app.indexOf('  function renderSetResults('),app.indexOf('  function renderCatalogCard('))+';this.render=renderSetResults;',context);
   context.render();assert.match($('#set-grid').innerHTML,/No card listings available/);assert.match($('#set-grid').innerHTML,/Sealed tab/);

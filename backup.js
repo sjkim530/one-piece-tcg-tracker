@@ -10,7 +10,8 @@ const OQ_BACKUP = (() => {
     items: 'id colId key oldKey printing qty cond grader grade value paid note src updatedAt deleted',
     opens: 'id setId boxes cost date updatedAt deleted',
     watch: 'key id name number set printing buy sell shipping',
-    comps: 'id key sold condition price shipping itemId grader grade'
+    comps: 'id key sold condition price shipping itemId grader grade',
+    transactions: 'id key printing type qty date total note name number updatedAt deleted'
   };
   const text = value => typeof value === 'string' && value.trim() !== '';
   const key = value => (text(value) || Number.isSafeInteger(value)) &&
@@ -28,21 +29,25 @@ const OQ_BACKUP = (() => {
       (count(row.buy) || count(row.sell)) && (row.buy == null || count(row.buy)) &&
       (row.sell == null || count(row.sell)) && count(row.shipping),
     comps: row => day(row.sold) && text(row.condition) &&
-      count(row.price) && row.price > 0 && count(row.shipping)
+      count(row.price) && row.price > 0 && count(row.shipping),
+    transactions: row => OQ_TRANSACTIONS.valid(row)
   };
 
   function decode(raw) {
     const backup = JSON.parse(raw);
-    if (backup?.format !== format || backup.version !== 1) {
-      throw new Error('Choose a Grand Line Vault version 1 backup.');
+    if (backup?.format !== format || ![1, 2].includes(backup.version)) {
+      throw new Error('Choose a Grand Line Vault version 1 or 2 backup.');
     }
     const data = {};
     for (const [name, allowed] of Object.entries(fields)) {
+      if (name === 'transactions' && backup.version === 1 && backup.data &&
+          !Object.hasOwn(backup.data, name)) { data[name] = []; continue; }
       if (!Array.isArray(backup.data?.[name])) throw new Error('A section is missing from the backup.');
       const seen = new Set();
       data[name] = backup.data[name].map(row => {
         const id = name === 'watch' ? row?.key : row?.id;
         if (!row || Array.isArray(row) || typeof row !== 'object' || !key(id) ||
+            Object.keys(row).some(field => Object.hasOwn(Object.prototype, field) || field === 'prototype') ||
             seen.has(String(id)) || !validators[name](row) ||
             (name === 'comps' && !text(row.key))) {
           throw new Error('The backup contains an invalid or duplicate record.');
@@ -65,7 +70,7 @@ const OQ_BACKUP = (() => {
   }
 
   const encode = (data, date = new Date()) =>
-    JSON.stringify({ format, version: 1, savedAt: date.toISOString(), data }) + '\n';
+    JSON.stringify({ format, version: 2, savedAt: date.toISOString(), data }) + '\n';
 
   async function readFile(file) {
     if (file.size > limit) throw new Error('The backup file is larger than 8 MB.');

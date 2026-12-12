@@ -6,7 +6,7 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '4.4.0';
+  const APP_VERSION = '4.5.0';
   const NAV = OQ_NAV;
 
   const $  = (s, r) => (r || document).querySelector(s);
@@ -25,7 +25,8 @@
     comps:  'oq.ebayComps.v1',
     watch:  'oq.watchlist.v1',
     opens:  'oq.opens.v1',
-    collection: 'oq.collection.v2',
+    collection: 'oq.collection.v3',
+    legacyCollection: 'oq.collection.v2',
     hist:   'oq.hist.v1'
   };
 
@@ -48,12 +49,49 @@
     catch (_) { return false; }
   }
 
-  const collectionFields = ['cols', 'items', 'opens'];
-  const collectionState = () => load(KEY.collection, null) || {
-    rows: Object.fromEntries(collectionFields.map(key => [key, load(KEY[key], [])])),
+  const collectionFields = ['cols', 'items', 'opens', 'transactions'];
+  let collectionStorageReady = false, collectionStorageError = '';
+  function normalizeCollection(snapshot) {
+    return { ...snapshot, rows: Object.fromEntries(collectionFields.map(key =>
+      [key, Array.isArray(snapshot?.rows?.[key]) ? snapshot.rows[key] : []])) };
+  }
+  const collectionState = () => normalizeCollection(load(KEY.collection, null) || load(KEY.legacyCollection, null) || {
+    rows: Object.fromEntries(collectionFields.map(key => [key, KEY[key] ? load(KEY[key], []) : []])),
     watch: load(KEY.watch, []), comps: load(KEY.comps, [])
-  };
+  });
   let committedCollection = collectionState();
+
+  function reportCollectionStorage(message = '') {
+    collectionStorageError = message;
+    const node = $('#collection-storage-status');
+    if (node) { node.hidden = !message; node.textContent = message; }
+  }
+
+  function prepareCollectionStorage() {
+    collectionStorageReady = false;
+    if (!load(KEY.collection, null)) {
+      const imported = collectionState();
+      imported.backupId = imported.backupId || C.uid();
+      if (!save(KEY.collection, imported)) {
+        try { localStorage.removeItem(KEY.cards); } catch (_) {}
+        if (!save(KEY.collection, imported)) {
+          reportCollectionStorage('Collection upgrade paused: this device could not save the new collection format. Free browser storage and retry your change. Your previous data is preserved.');
+          return false;
+        }
+      }
+    }
+    // Older open tabs write only v2 and cannot preserve transaction rows.
+    // Keep their data recoverable, but retire their automatic-backup identity
+    // only after the v3 import is durable. A failed retirement blocks writes.
+    const legacy = load(KEY.legacyCollection, null);
+    if (legacy?.backupId != null && !save(KEY.legacyCollection, { ...legacy, backupId: null })) {
+      reportCollectionStorage('Collection upgrade paused: your data was copied, but the older backup connection could not be retired. New changes and automatic backups are paused. Free browser storage and retry your change; your previous data is preserved.');
+      return false;
+    }
+    collectionStorageReady = true;
+    reportCollectionStorage();
+    return true;
+  }
 
   function userRecords(snapshot, name) {
     const rows = snapshot[name] ?? load(KEY[name], []);
@@ -66,7 +104,7 @@
   }
 
   const backup = OQ_BACKUP.create({ read: backupData,
-    identity: () => collectionState().backupId, status: renderBackupStatus });
+    identity: () => collectionStorageReady ? collectionState().backupId : null, status: renderBackupStatus });
 
   /* --------------------------------------------------------------- state -- */
   const S = {
@@ -76,7 +114,7 @@
     tab: 'library',
     libraryCategory: 'Main', catalogGroups: [], catalogScope: null, catalogReturn: 'library',
     searchBrowse: {query:'',group:'',rarity:'',type:'',color:'',sort:'match',includeText:false,limit:48},
-    setBrowse: {key:null,kind:'cards',query:'',rarity:'',type:'',color:'',sort:'number',limit:48}, routeScroll: {},
+    setBrowse: {key:null,kind:'cards',query:'',rarity:'',type:'',color:'',ownership:'',sort:'number',limit:48}, routeScroll: {},
     boxes:  load(KEY.boxes, {}),     // setId -> user box price (Set Explorer only)
     perCase: load(KEY.perCase, {}),  // setId -> boxes per case, when it is not 12
     rates:    load(KEY.rates, {}),     // profile -> { perBox, packsPerBox }
@@ -2444,6 +2482,8 @@
       stat('Estimated trade value', E.money(tradeAtRate, 2), 'At your binder trade rates');
 
     renderCollectionHistory(placed);
+    renderCollectionProgress();
+    renderTransactions();
     renderAddGrid();
     renderScoreboard();
     renderColTable(col);
@@ -2819,9 +2859,11 @@
         ${card ? `<button class="binder-art" type="button" data-key="${esc(it.key)}" data-printing="${esc(printing)}" aria-label="View ${esc(title)}">${cardArt(card)}</button>`
           : '<div class="binder-art noart"><span>Artwork unavailable</span></div>'}
         <div class="binder-card-info"><span class="binder-number">${esc(number)}</span><strong>${esc(title)}</strong>
-          <span class="small muted">${esc(finishLabel)} · ${esc(state || 'Raw')} · ${qty} ${qty === 1 ? 'copy' : 'copies'}</span>
-          <div class="binder-values"><b>${each == null ? 'Unpriced' : E.money(each * qty, 2) + (qty > 1 ? ' <small>total</small>' : '')}</b>
-          ${each != null && qty > 1 ? `<span class="small muted">${E.money(each, 2)} each</span>` : ''}</div>
+          <span class="small muted">${esc(finishLabel)} · ${esc(state || 'Raw')}</span>
+          <span class="holding-quantity">${qty} ${qty === 1 ? 'copy' : 'copies'}</span>
+          <div class="binder-values"><b>${(each == null ? 'Unpriced' : E.money(each * qty, 2)) + (qty > 1 ? ' <small>total</small>' : '')}</b>
+          ${qty > 1 ? `<span class="small muted">${each == null ? 'Unpriced' : E.money(each, 2)} each</span>` : ''}</div>
+          <span class="holding-value-source">${C.amount(it.value) != null ? 'Manual value' : C.isGraded(it) ? 'Enter a graded value in Edit' : each == null ? 'Market reference unavailable' : 'Raw market reference'}</span>
           ${collectionSignalBadge(it)}
         </div>
       </article>`;
@@ -2991,7 +3033,7 @@
     const next = { rows, watch: userRecords(disk, 'watch'), comps: userRecords(disk, 'comps') };
     if (!writeCollection(next)) {
       applyCollection(disk);
-      alert('Your collection change could not be saved. Free up browser storage and try again.');
+      alert(collectionStorageError || 'Your collection change could not be saved. Free up browser storage and try again.');
       return false;
     }
     applyCollection(next);
@@ -2999,6 +3041,7 @@
   }
 
   function writeCollection(snapshot) {
+    if (!prepareCollectionStorage()) return false;
     snapshot.backupId = collectionState().backupId || C.uid();
     if (!save(KEY.collection, snapshot)) {
       try { localStorage.removeItem(KEY.cards); } catch (_) {}
@@ -3006,15 +3049,15 @@
     }
     // The original keys remain readable until the replacement is durable.
     for (const key of [...collectionFields, 'watch', 'comps']) {
-      try { localStorage.removeItem(KEY[key]); } catch (_) {}
+      if (KEY[key]) try { localStorage.removeItem(KEY[key]); } catch (_) {}
     }
     backup.change();
     return true;
   }
 
   function applyCollection(snapshot) {
-    committedCollection = snapshot;
-    Object.assign(S, structuredClone(snapshot.rows));
+    committedCollection = normalizeCollection(snapshot);
+    Object.assign(S, structuredClone(committedCollection.rows));
   }
 
   function saveUserRecords(name, rows) {
@@ -3075,7 +3118,7 @@
         candidate = data;
         const copies = C.live(data.items).reduce((sum, item) => sum + C.qtyOf(item), 0);
         $('#backup-preview-text').textContent = `Replace this device’s saved data with ${C.live(data.cols).length} binders, ` +
-          `${copies.toLocaleString()} card copies, ${C.live(data.opens).length} opening entries, ` +
+          `${copies.toLocaleString()} card copies, ${C.live(data.opens).length} opening entries, ${C.live(data.transactions).length} transaction entries, ` +
           `${data.watch.length} watch targets, and ${data.comps.length} eBay sales?`;
         preview.hidden = false;
         $('#backup-cancel').focus();
@@ -3095,6 +3138,7 @@
       applyCollection(next);
       runKeyMigration();
       S.curCol = null;
+      transactionUndo = null;
       clearPreview();
       status.textContent = 'Backup restored on this device.';
       $('#backup-restore').focus();
@@ -3507,8 +3551,164 @@
     if (options.some(([id]) => String(id) === value)) select.value = value;
   }
 
+  function completionSnapshot() {
+    return OQ_COMPLETION.build(S.cards, C.livePlaced(S.items, S.cols), item => S.byKey[item.key], C.qtyOf, NAV.groupKey);
+  }
+
+  function completionMarkup(progress, group) {
+    const coverage = OQ_COMPLETION.coverage(group, S.catalogFeed);
+    if (!progress?.total) return `<span class="completion-unavailable">${esc(coverage)}</span>`;
+    return `<span class="completion-count"><strong>${progress.owned.toLocaleString()} of ${progress.total.toLocaleString()} owned</strong><span>${progress.percent}%</span></span>
+      <progress class="completion-bar" value="${progress.owned}" max="${progress.total}" aria-label="${progress.owned} of ${progress.total} loaded card listings owned"></progress>
+      <small class="completion-coverage">${esc(coverage)}</small>`;
+  }
+
+  function renderCollectionProgress() {
+    const snapshot = completionSnapshot(), all = snapshot.all;
+    $('#col-progress-summary').textContent = all.total ? `${all.owned.toLocaleString()} of ${all.total.toLocaleString()} loaded card listings owned` : 'Card catalog unavailable';
+    const category = $('#col-progress-category').value;
+    const rows = NAV.libraryRows(S.cards, S.catalogGroups, S.products).filter(row => row.category === category);
+    $('#col-progress-list').innerHTML = rows.map(row => `<button type="button" class="collection-progress-row" data-progress-group="${esc(row.key)}"${row.cardCount || row.productCount ? '' : ' disabled'}>
+      <span><strong>${esc(row.code)}</strong><span>${esc(row.name)}</span></span>
+      <span class="completion-metric">${completionMarkup(snapshot.groups.get(row.key), row)}</span><span aria-hidden="true">›</span></button>`).join('') || '<p class="small muted">No loaded sets in this category.</p>';
+  }
+
+  const transactionLabels = { buy: 'Purchase', sell: 'Sale', trade: 'Trade' };
+  let transactionEditing = null, transactionUndo = null, transactionReturn = null;
+  const transactionTime = row => Math.max(Date.now(), (row?.updatedAt || 0) + 1);
+
+  function saveTransactionRow(row) {
+    const index = S.transactions.findIndex(entry => String(entry.id) === String(row.id));
+    if (index < 0) S.transactions.push(row);
+    else S.transactions[index] = row;
+    return persistCollection();
+  }
+
+  function renderTransactions() {
+    const rows = OQ_TRANSACTIONS.entries(S.transactions, { type: $('#transaction-type-filter').value, query: $('#transaction-query').value });
+    const count = OQ_TRANSACTIONS.entries(S.transactions).length;
+    $('#col-transactions-summary').textContent = `${count} ${count === 1 ? 'entry' : 'entries'}`;
+    $('#transaction-list').innerHTML = rows.map(row => {
+      const card = S.byKey[row.key], title = card ? C.cardTitle(card.card_name, card.card_set_id) : row.name || 'Unlinked card';
+      return `<article class="transaction-row"><div><span class="transaction-kind">${transactionLabels[row.type]} · ${esc(row.date)}</span>
+        <strong>${card ? `<button class="collection-card-link" type="button" data-transaction-card="${esc(row.key)}" data-printing="${esc(row.printing)}">${esc(title)}</button>` : esc(title)}</strong>
+        <span class="small muted">${esc(row.number || NAV.printedNumber(card || {}))}${row.printing ? ' · '+esc(row.printing) : ' · Finish unspecified'} · ${row.qty} ${row.qty === 1 ? 'copy' : 'copies'}</span>
+        ${row.note ? `<p>${esc(row.note)}</p>` : ''}</div><div class="transaction-row-value"><strong>${row.total == null ? 'Amount unrecorded' : E.money(row.total / 100, 2)}</strong>
+        ${row.total == null ? '' : `<span class="small muted">${row.type === 'buy' ? 'total paid' : row.type === 'sell' ? 'total received' : 'recorded trade value'}</span>`}
+        <div><button class="btn small" type="button" data-transaction-edit="${esc(row.id)}">Edit</button><button class="btn small ghost" type="button" data-transaction-remove="${esc(row.id)}">Remove</button></div></div></article>`;
+    }).join('') || `<p class="small muted">${count ? 'No transactions match these filters.' : 'No transactions recorded. Log a purchase, sale or trade to start your history.'}</p>`;
+    $('#transaction-undo').hidden = !transactionUndo;
+  }
+
+  function transactionCardOptions(key = '', saved = null) {
+    ensureCatalogIndex();
+    const query = $('#transaction-card-query').value;
+    const matches = query ? NAV.browseRows(S.catalogIndex || [], { query, sort: 'match' }) : [];
+    const cards = matches.slice(0, 30).map(({row}) => row.card);
+    const selected = S.byKey[key];
+    if (selected && !cards.some(card => E.cardKey(card) === key)) cards.unshift(selected);
+    const options = [['', query ? 'Select the exact listing' : 'Search for a card above'], ...cards.map(card => [E.cardKey(card),
+      [NAV.printedNumber(card), C.cardTitle(card.card_name, card.card_set_id), card.set_name || card.originSet || card.set_id, E.rarityBadge(card).label].filter(Boolean).join(' · ')])];
+    if (key && !selected && saved) options.push([key, (saved.number ? saved.number+' · ' : '')+(saved.name || 'Saved catalog listing')+' · unavailable in loaded catalog']);
+    catalogOptions($('#transaction-card'), options);
+    $('#transaction-card').value = key;
+    $('#transaction-card-status').textContent = matches.length > 30 ? 'Showing 30 matches. Refine the name or number to find the exact artwork.' : query && !matches.length ? 'No loaded catalog matches.' : 'Choose the exact artwork and catalog group.';
+  }
+
+  function transactionFinishOptions(printing = null) {
+    const card = S.byKey[$('#transaction-card').value];
+    $('#transaction-card-preview').innerHTML = card ? `${cardArt(card)}<span>Confirm this artwork and catalog group before saving.<strong>${esc(card.set_name || card.originSet || card.set_id || '')}</strong></span>` : '';
+    const finishes = [...new Set([card?.printing, card?.alt_printing?.printing].filter(value => value != null && value !== ''))];
+    if (printing && !finishes.includes(printing)) finishes.push(printing);
+    catalogOptions($('#transaction-printing'), [['','Unspecified'], ...finishes.map(value => [value,value])]);
+    $('#transaction-printing').value = printing || '';
+  }
+
+  function transactionAmountLabel() {
+    $('#transaction-total-label').textContent = $('#transaction-type').value === 'buy' ? 'Total paid ($, optional)' : $('#transaction-type').value === 'sell' ? 'Total received ($, optional)' : 'Trade value ($, optional)';
+  }
+
+  function openTransaction(row = null, key = '', printing = null) {
+    transactionReturn = document.activeElement;
+    $('#catalog-transaction-status').textContent = '';
+    transactionEditing = row;
+    $('#transaction-form').reset();
+    $('#transaction-title').textContent = row ? 'Edit transaction' : 'Log transaction';
+    $('#transaction-card-query').value = '';
+    transactionCardOptions(row?.key || key, row);
+    transactionFinishOptions(row?.printing || printing);
+    $('#transaction-type').value = row?.type || 'buy';
+    $('#transaction-qty').value = row?.qty || 1;
+    const now = new Date();
+    $('#transaction-date').value = row?.date || `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+    $('#transaction-total').value = row?.total == null ? '' : (row.total / 100).toFixed(2);
+    $('#transaction-note').value = row?.note || '';
+    $('#transaction-form-status').textContent = '';
+    transactionAmountLabel();
+    $('#transaction-dialog').showModal();
+    $(row?.key || key ? '#transaction-type' : '#transaction-card-query').focus();
+  }
+
+  function wireTransactions() {
+    on('#transaction-new', 'click', () => openTransaction());
+    on('#catalog-log-transaction', 'click', () => openTransaction(null, catalogCardKey, catalogPrinting));
+    on('#transaction-close', 'click', () => $('#transaction-dialog').close());
+    on('#transaction-dialog', 'close', () => { transactionReturn?.focus({ preventScroll: true }); });
+    on('#transaction-card-query', 'input', () => { transactionCardOptions(); transactionFinishOptions(); });
+    on('#transaction-card', 'change', () => transactionFinishOptions());
+    on('#transaction-type', 'change', transactionAmountLabel);
+    on('#transaction-type-filter', 'change', renderTransactions);
+    on('#transaction-query', 'input', renderTransactions);
+    on('#transaction-form', 'submit', event => {
+      event.preventDefault();
+      const key = $('#transaction-card').value, card = S.byKey[key];
+      try {
+        const row = OQ_TRANSACTIONS.make({ key, printing: $('#transaction-printing').value || null,
+          type: $('#transaction-type').value, qty: $('#transaction-qty').valueAsNumber, date: $('#transaction-date').value,
+          total: OQ_TRANSACTIONS.parseTotal($('#transaction-total').value), note: $('#transaction-note').value,
+          name: card ? C.cardTitle(card.card_name, card.card_set_id) : transactionEditing?.name || '',
+          number: card ? NAV.printedNumber(card) : transactionEditing?.number || '' },
+        transactionEditing?.id || C.uid(), transactionTime(transactionEditing));
+        if (!saveTransactionRow(row)) { $('#transaction-form-status').textContent = 'Could not save this transaction. Try again after freeing browser storage.'; return; }
+        $('#transaction-dialog').close();
+        renderTransactions();
+        $('#transaction-status').textContent = 'Transaction saved on this device. Binder quantities are unchanged.';
+        if ($('#catalog-dialog').open) {
+          const status = $('#catalog-transaction-status');
+          status.dataset.identity = JSON.stringify([catalogCardKey, catalogPrinting]);
+          status.textContent = `${transactionLabels[row.type]} saved for ${row.name || row.number || 'this card'}. Binder quantities are unchanged.`;
+        }
+      } catch (error) { $('#transaction-form-status').textContent = error.message; }
+    });
+    on('#transaction-list', 'click', event => {
+      const card = event.target.closest('[data-transaction-card]');
+      if (card) { openCatalogCard(card.dataset.transactionCard, card.dataset.printing); return; }
+      const edit = event.target.closest('[data-transaction-edit]'), remove = event.target.closest('[data-transaction-remove]');
+      const row = S.transactions.find(entry => String(entry.id) === (edit?.dataset.transactionEdit || remove?.dataset.transactionRemove));
+      if (!row || row.deleted) return;
+      if (edit) { openTransaction(row); return; }
+      if (remove && saveTransactionRow({ ...row, deleted: 1, updatedAt: transactionTime(row) })) {
+        transactionUndo = row;
+        renderTransactions();
+        $('#transaction-status').textContent = 'Transaction removed. You can undo this removal.';
+        $('#transaction-undo').focus();
+      } else if (remove) $('#transaction-status').textContent = 'Could not remove this transaction. It is still saved.';
+    });
+    on('#transaction-undo', 'click', () => {
+      if (!transactionUndo) return;
+      const current = S.transactions.find(row => String(row.id) === String(transactionUndo.id));
+      if (!current?.deleted) { transactionUndo = null; renderTransactions(); $('#transaction-status').textContent = 'This transaction was already changed in another tab.'; return; }
+      if (saveTransactionRow({ ...transactionUndo, deleted: 0, updatedAt: transactionTime(current) })) {
+        transactionUndo = null;
+        renderTransactions();
+        $('#transaction-status').textContent = 'Transaction restored. Binder quantities are unchanged.';
+      } else $('#transaction-status').textContent = 'Could not restore this transaction. Try again after freeing browser storage.';
+    });
+  }
+
   function renderLibrary() {
     const rows = NAV.libraryRows(S.cards, S.catalogGroups, S.products);
+    const progress = completionSnapshot();
     const category = NAV.categories.includes(S.libraryCategory) ? S.libraryCategory : 'Main';
     $$('#library-categories button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.category === category)));
     const shown = rows.filter(row => row.category === category);
@@ -3519,13 +3719,14 @@
       return `<button class="library-row" type="button" data-library-group="${esc(row.key)}"${row.cardCount || row.productCount ? '' : ' disabled'}>
         <span class="library-code" aria-hidden="true">${esc(row.code)}</span>
         <span class="library-row-body"><strong>${esc(row.name)}</strong><span>${esc(row.code)} · ${esc(row.category)}</span>
-        <small>${counts}${row.productCount ? ` · ${row.productCount} sealed listings` : ''}${esc(status)}${!row.failed && !row.cardCount && row.productCount ? ' · Sealed products only' : ''}</small></span>
+        <small>${counts}${row.productCount ? ` · ${row.productCount} sealed listings` : ''}${esc(status)}${!row.failed && !row.cardCount && row.productCount ? ' · Sealed products only' : ''}</small>
+        <span class="library-completion">${completionMarkup(progress.groups.get(row.key), row)}</span></span>
         <span class="library-chevron" aria-hidden="true">${row.cardCount || row.productCount ? '›' : '—'}</span></button>`;
     }).join('') || '<p class="library-empty">No sets in this category are available in the loaded catalog.</p>';
-    $('#library-note').textContent = rows.some(row => row.saved)
+    $('#library-note').textContent = 'Progress covers loaded catalog card listings across all live binders, including Trade / Sell. Alternate artworks are separate listings; finishes and copies count once. This is not an official checklist. ' + (rows.some(row => row.saved)
       ? 'Saved groupings are shown while exact catalog groups refresh. Your cards and collection remain available in Search.'
       : S.catalogFeed?.partial ? 'Some sets could not refresh. Saved listings are marked; unavailable groups are not counted as complete.'
-      : S.catalogFeed?.stale ? 'Using saved catalog data. Refresh is currently unavailable.' : 'Counts reflect the loaded catalog, including alternate artwork. They are not collection completion.';
+      : S.catalogFeed?.stale ? 'Using saved catalog data. Refresh is currently unavailable.' : '');
   }
 
   function openLibraryGroup(key) {
@@ -3533,7 +3734,7 @@
     if (!row || !(row.cardCount || row.productCount)) return;
     saveRouteEntry();
     if (S.setBrowse.key !== key) {
-      S.setBrowse = {key,info:row,kind:row.cardCount ? 'cards':'sealed',query:'',rarity:'',type:'',color:'',sort:'number',limit:CATALOG_PAGE};
+      S.setBrowse = {key,info:row,kind:row.cardCount ? 'cards':'sealed',query:'',rarity:'',type:'',color:'',ownership:'',sort:'number',limit:CATALOG_PAGE};
       S.routeScroll.set = 0;
     }
     switchTab('set');
@@ -3565,11 +3766,13 @@
   function restoreBrowseControls(prefix, state) {
     for (const key of ['query','rarity','type','color','sort']) $('#'+prefix+'-'+key).value = state[key] || '';
     if (prefix === 'catalog') { $('#catalog-set').value = state.group ? 'scope:'+state.group : ''; $('#catalog-text').checked=!!state.includeText; }
+    if (prefix === 'set') $('#set-ownership').value = state.ownership || '';
   }
 
   function readBrowseControls(prefix, state) {
     for (const key of ['query','rarity','type','color','sort']) state[key] = $('#'+prefix+'-'+key).value;
     if (prefix === 'catalog') { state.group=$('#catalog-set').value.replace(/^scope:/,''); state.includeText=$('#catalog-text').checked; }
+    if (prefix === 'set') state.ownership = $('#set-ownership').value;
   }
 
   function renderCatalog() {
@@ -3584,20 +3787,21 @@
     if ($('#catalog-dialog').open) renderCatalogCard();
   }
 
-  function browseCardTile(row, textOnly=false, showSource=false) {
+  function browseCardTile(row, textOnly=false, showSource=false, copies=null) {
     const {card}=row;
     return `<button class="catalog-tile" type="button" data-key="${esc(E.cardKey(card))}">
       <span class="catalog-frame">${cardArt(card,'catalog-art')}</span><span class="catalog-tile-body">
       <span class="catalog-tile-number">${esc(NAV.printedNumber(card) || (card.rarity==='DON' ? 'DON!!':'No printed number'))}</span><strong>${esc(row.title)}</strong>
       ${showSource ? `<span class="browse-source">${esc(row.sourceCode || card.originSet || card.set_id)}</span>`:''}
       ${textOnly ? '<span class="browse-text-match">Rules / attribute match</span>':''}
+      ${copies == null ? '' : `<span class="browse-owned${copies ? ' is-owned' : ''}">${copies ? `Owned · ${copies} ${copies === 1 ? 'copy' : 'copies'}` : 'Missing'}</span>`}
       <span class="catalog-tile-price">${card.market_price>0 ? E.money(card.market_price):'Unpriced'}</span></span></button>`;
   }
 
-  function renderBrowseGrid(prefix, matches, limit, append=false) {
+  function renderBrowseGrid(prefix, matches, limit, append=false, copies=null) {
     $('#'+prefix+'-count').textContent=matches.length ? `${Math.min(limit,matches.length).toLocaleString()} of ${matches.length.toLocaleString()} listings`:'No matching listings';
     const grid=$('#'+prefix+'-grid'), start=append ? grid.children.length:0;
-    const markup=matches.slice(start,limit).map(item=>browseCardTile(item.row,item.textOnly,prefix==='catalog')).join('');
+    const markup=matches.slice(start,limit).map(item=>browseCardTile(item.row,item.textOnly,prefix==='catalog',copies ? copies.get(String(item.row.card.id)) || 0 : null)).join('');
     if (append) { grid.insertAdjacentHTML('beforeend',markup); grid.children[start]?.focus(); }
     else grid.innerHTML=markup || '<p class="catalog-empty">No matches. Try another name, number, or filter.</p>';
     $('#'+prefix+'-more').hidden=matches.length<=limit;
@@ -3622,6 +3826,7 @@
     $('#set-code').textContent=row?.code || '';
     $('#shell-title').textContent=row?.code || 'Set';
     $('#set-note').textContent=row?.failed ? 'Refresh unavailable. Showing saved listings.' : row?.saved ? 'Saved grouping; exact catalog metadata is unavailable.' : 'Browse cards and sealed products from this catalog group.';
+    $('#set-completion').innerHTML = `<div class="completion-metric">${completionMarkup(completionSnapshot().groups.get(state.key), row)}</div><p class="completion-note">Across all live binders, including Trade / Sell. Alternate artworks are separate listings; finishes and copies count once. Loaded catalog listings, not an official checklist.</p>`;
     const cards=(S.catalogIndex || []).filter(row=>NAV.matchesGroup(row.card,state.key || ''));
     const products=S.products.filter(product=>NAV.matchesGroup(product,state.key || ''));
     $('#set-cards-count').textContent='('+cards.length+')';$('#set-sealed-count').textContent='('+products.length+')';
@@ -3638,7 +3843,7 @@
 
   function renderSetResults(append=false) {
     const state=S.setBrowse;readBrowseControls('set',state);
-    $('#set-filter-count').textContent=['rarity','type','color'].filter(key=>state[key]).length || '';
+    $('#set-filter-count').textContent=['rarity','type','color','ownership'].filter(key=>state[key]).length || '';
     const baseCards=(S.catalogIndex || []).filter(row=>NAV.matchesGroup(row.card,state.key || ''));
     const baseProducts=S.products.filter(product=>NAV.matchesGroup(product,state.key || ''));
     if (!(state.kind==='sealed' ? baseProducts:baseCards).length) {
@@ -3654,7 +3859,10 @@
       return;
     }
     if (state.kind!=='sealed') {
-      renderBrowseGrid('set',NAV.browseRows(S.catalogIndex || [],{...state,group:state.key}),state.limit,append);
+      const copies = completionSnapshot().copies;
+      const matches = NAV.browseRows(S.catalogIndex || [],{...state,group:state.key})
+        .filter(({row}) => OQ_COMPLETION.matches(copies.get(String(row.card.id)) || 0, state.ownership));
+      renderBrowseGrid('set',matches,state.limit,append,copies);
       return;
     }
     const rows=S.products.filter(product=>NAV.matchesGroup(product,state.key || '')).map(product=>({card:{...product,card_name:product.name},
@@ -3757,6 +3965,8 @@
       switchTab('rip');
     });
     renderCatalogOwnership();
+    const transactionStatus = $('#catalog-transaction-status');
+    if (transactionStatus && transactionStatus.dataset.identity !== JSON.stringify([catalogCardKey, catalogPrinting])) transactionStatus.textContent = '';
   }
 
   function renderCatalogQuotes(card) {
@@ -4421,8 +4631,8 @@
     });
     const resetSet=()=>{ S.setBrowse.limit=CATALOG_PAGE;renderSetResults();saveRouteEntry(); };
     on('#set-query','input',resetSet);
-    for(const filter of ['rarity','type','color','sort']) on('#set-'+filter,'change',resetSet);
-    on('#set-clear','click',()=>{ for(const key of ['rarity','type','color']) $('#set-'+key).value=''; resetSet(); });
+    for(const filter of ['rarity','type','color','ownership','sort']) on('#set-'+filter,'change',resetSet);
+    on('#set-clear','click',()=>{ for(const key of ['rarity','type','color','ownership']) $('#set-'+key).value=''; resetSet(); });
     on('#set-tabs','click',event=>{
       const button=event.target.closest('[data-kind]');
       if(!button || !['cards','sealed'].includes(button.dataset.kind))return;
@@ -4467,6 +4677,7 @@
         return;
       }
       S.curCol = binder.id;
+      if (['collection','set','library','catalog'].includes(S.tab)) renderActive();
       renderCatalogOwnership();
       showCatalogFeedback(`Added ${qty} ${qty === 1 ? 'copy' : 'copies'} to ${binder.name}. Saved on this device.`, true);
       if (S.tab === 'signals' && $('#sig-scope').value === 'owned') renderScannerResults();
@@ -4665,6 +4876,7 @@
       switchTab('library');
     });
     wireCatalog();
+    wireTransactions();
 
     on('#rip-set', 'change', e => {
       S.ripSet = e.target.value; S.ripCard = null; S.gridLimit = 150; renderRip();
@@ -4708,6 +4920,11 @@
     });
     on('#col-search-catalog', 'click', () => {
       openCatalogSearch();
+    });
+    on('#col-progress-category', 'change', renderCollectionProgress);
+    on('#col-progress-list', 'click', event => {
+      const button = event.target.closest('[data-progress-group]');
+      if (button) openLibraryGroup(button.dataset.progressGroup);
     });
     on('.collection-add', 'toggle', e => {
       if (e.currentTarget.open) renderAddGrid();
@@ -4900,8 +5117,10 @@
     try {
       const version = $('#app-version');
       if (version) version.textContent = 'Version ' + APP_VERSION;
+      const storageReady = prepareCollectionStorage();
+      if (storageReady) applyCollection(collectionState());
       if (!wired) wireBackup();
-      backup.refresh();
+      if (storageReady) backup.refresh();
     } catch (error) {
       const status = $('#backup-status');
       if (status) status.textContent = 'Backup controls could not start. Reload the app to try again.';
@@ -4939,15 +5158,15 @@
         window.addEventListener('storage', event => {
           if (event.key !== KEY.collection) return;
           applyCollection(collectionState());
-          backup.change();
-          if (['collection', 'signals', 'watchlist'].includes(S.tab)) renderActive();
+          if (collectionStorageReady) backup.change();
+          if (['collection', 'signals', 'watchlist', 'library', 'set', 'catalog'].includes(S.tab)) renderActive();
           if ($('#catalog-dialog').open) renderCatalogOwnership();
         });
         wired = true;
-        document.addEventListener('visibilitychange', () => { if (!document.hidden) backup.refresh(); });
+        document.addEventListener('visibilitychange', () => { if (!document.hidden && collectionStorageReady) backup.refresh(); });
       }
       if (ensureCollections() || !committedCollection.backupId) persistCollection();
-      backup.refresh();
+      if (collectionStorageReady) backup.refresh();
     } catch (err) {
       // If even this fails the app is unusable, so say so plainly.
       $('#boot').classList.add('hidden');

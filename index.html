@@ -41,7 +41,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="icons/jolly-roger-apple-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/jolly-roger-192.png">
 
-<link rel="stylesheet" href="styles.css?v=4.4.0">
+<link rel="stylesheet" href="styles.css?v=4.5.0">
 </head>
 <body class="v4-shell" data-page="library">
 
@@ -92,6 +92,7 @@
 
   <main id="app" class="hidden">
     <div id="render-error" class="hidden"></div>
+    <p id="collection-storage-status" class="storage-migration-status" role="status" hidden></p>
 
     <section class="view set-library" id="view-library" data-view="library" aria-labelledby="library-title">
       <div class="library-heading"><p>ONE PIECE CARD GAME</p><h1 id="library-title">Sets</h1><span>Browse the English catalog.</span></div>
@@ -118,6 +119,7 @@
 
     <section class="view browse-view hidden" id="view-set" data-view="set" aria-labelledby="set-title">
       <div class="browse-heading"><p id="set-code"></p><h1 id="set-title">Set</h1><p id="set-note"></p></div>
+      <section class="set-completion" id="set-completion" aria-label="Collection progress for this set"></section>
       <div class="browse-tabs" id="set-tabs" role="group" aria-label="Product type">
         <button type="button" data-kind="cards" aria-pressed="true">Cards <span id="set-cards-count"></span></button>
         <button type="button" data-kind="sealed" aria-pressed="false">Sealed <span id="set-sealed-count"></span></button>
@@ -127,6 +129,7 @@
         <label class="fld"><span>Rarity / variant</span><select id="set-rarity"></select></label>
         <label class="fld"><span>Card type</span><select id="set-type"></select></label>
         <label class="fld"><span>Color</span><select id="set-color"></select></label>
+        <label class="fld"><span>In your collection</span><select id="set-ownership"><option value="">All cards</option><option value="owned">Owned</option><option value="missing">Missing</option><option value="duplicates">Duplicates · 2+ copies</option></select></label>
         <button class="btn" id="set-clear" type="button">Clear filters</button>
       </div></details>
       <div class="catalog-toolbar"><p id="set-count" role="status"></p><select id="set-sort" aria-label="Sort this set">
@@ -232,6 +235,8 @@
         <p class="small" id="catalog-add-status" role="status" aria-live="polite" aria-atomic="true"></p>
       </form>
       <p class="small muted" id="catalog-ownership" role="status"></p>
+      <button class="btn small" id="catalog-log-transaction" type="button">Log transaction</button>
+      <p class="small" id="catalog-transaction-status" role="status"></p>
       <div class="segmented" id="card-sections" role="group" aria-label="Card details">
         <button type="button" data-card-section="market" aria-label="Prices and market analysis" aria-pressed="true">Prices</button>
         <button type="button" data-card-section="gameplay" aria-pressed="false">Gameplay</button>
@@ -293,6 +298,26 @@
       </div>
       </div>
       </div>
+    </dialog>
+    <dialog class="transaction-dialog" id="transaction-dialog" aria-labelledby="transaction-title">
+      <header class="transaction-header"><h2 id="transaction-title">Log transaction</h2><button class="btn dialog-close" id="transaction-close" type="button" aria-label="Close transaction">×</button></header>
+      <p class="completion-note">History only. Update the quantities in your binders separately. Amounts are optional totals in USD.</p>
+      <form id="transaction-form">
+        <label class="fld"><span>Find card</span><input id="transaction-card-query" type="search" placeholder="Card name or printed number" autocomplete="off"></label>
+        <label class="fld"><span>Exact catalog listing</span><select id="transaction-card" required></select></label>
+        <div id="transaction-card-preview" class="transaction-card-preview"></div>
+        <p class="small muted" id="transaction-card-status" role="status"></p>
+        <div class="transaction-fields">
+          <label class="fld"><span>Finish</span><select id="transaction-printing"><option value="">Unspecified</option></select></label>
+          <label class="fld"><span>Transaction</span><select id="transaction-type"><option value="buy">Purchase</option><option value="sell">Sale</option><option value="trade">Trade</option></select></label>
+          <label class="fld"><span>Quantity</span><input id="transaction-qty" type="number" min="1" max="9999" step="1" value="1" required></label>
+          <label class="fld"><span>Date</span><input id="transaction-date" type="date" required></label>
+          <label class="fld transaction-amount"><span id="transaction-total-label">Total paid ($, optional)</span><input id="transaction-total" type="number" min="0" max="1000000" step="0.01" placeholder="Leave blank if unknown"></label>
+        </div>
+        <label class="fld"><span>Notes / trade counterpart (optional)</span><textarea id="transaction-note" rows="3" maxlength="2000" placeholder="For a trade, note what you received or gave in return."></textarea></label>
+        <p class="small" id="transaction-form-status" role="status"></p>
+        <button class="btn primary" type="submit">Save transaction</button>
+      </form>
     </dialog>
     <dialog class="artwork-dialog" id="artwork-dialog" aria-labelledby="artwork-title" aria-describedby="artwork-number artwork-help">
       <header class="artwork-header">
@@ -396,6 +421,30 @@
         </div>
       </section>
       </div>
+
+      <details class="panel collection-progress" id="col-progress">
+        <summary><strong>Set progress</strong><span id="col-progress-summary"></span></summary>
+        <div class="panel-b">
+          <p class="completion-note">Across all live binders, including Trade / Sell. Alternate artworks are separate listings; finishes and copies count once. Progress covers loaded catalog listings, not an official checklist.</p>
+          <label class="fld"><span>Set category</span><select id="col-progress-category"><option>Main</option><option>Promo</option><option>Special</option><option>Starter</option></select></label>
+          <div id="col-progress-list" class="collection-progress-list"></div>
+        </div>
+      </details>
+
+      <details class="panel collection-transactions" id="col-transactions">
+        <summary><strong>Transactions</strong><span id="col-transactions-summary"></span></summary>
+        <div class="panel-b">
+          <p class="completion-note">Your purchase, sale and trade log. Recording an entry changes history only; adjust card quantities in your binders separately.</p>
+          <div class="transaction-toolbar">
+            <button class="btn" type="button" id="transaction-new">+ Log transaction</button>
+            <label class="fld"><span>Type</span><select id="transaction-type-filter"><option value="">All transactions</option><option value="buy">Purchases</option><option value="sell">Sales</option><option value="trade">Trades</option></select></label>
+            <label class="fld"><span>Search log</span><input id="transaction-query" type="search" placeholder="Card or notes" autocomplete="off"></label>
+          </div>
+          <p class="small" id="transaction-status" role="status"></p>
+          <button class="btn small" type="button" id="transaction-undo" hidden>Undo removal</button>
+          <div id="transaction-list" class="transaction-list"></div>
+        </div>
+      </details>
 
       <div class="collection-workspace">
         <div>
@@ -732,8 +781,10 @@ if ('serviceWorker' in navigator) {
 <script src="market-dashboard.js?v=4.4.0"></script>
 <script src="card-scan.js?v=3.9.0"></script>
 <script src="scan-vision.js?v=3.9.0"></script>
-<script src="backup.js?v=3.9.1"></script>
+<script src="transactions.js?v=4.5.0"></script>
+<script src="backup.js?v=4.5.0"></script>
 <script src="navigation.js?v=4.1.0"></script>
-<script src="app.js?v=4.4.0"></script>
+<script src="collection-progress.js?v=4.5.0"></script>
+<script src="app.js?v=4.5.0"></script>
 </body>
 </html>

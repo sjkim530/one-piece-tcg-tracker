@@ -131,7 +131,8 @@ test('library renders failed metadata as unavailable and sealed-only groups with
   const nodes=new Map(),$=selector=>{if(!nodes.has(selector))nodes.set(selector,node());return nodes.get(selector);};
   const S={cards:[],products:[{id:1,groupId:'sealed'}],libraryCategory:'Special',catalogFeed:{partial:true},catalogGroups:[
     {group:'failed',name:'New group',abbreviation:'XY',failed:true},{group:'sealed',name:'Collection Sets',abbreviation:'OP-CS'}]};
-  const context=vm.createContext({NAV,S,$,$$:()=>[],esc:v=>String(v??'')});
+  const context=vm.createContext({NAV,S,$,$$:()=>[],esc:v=>String(v??''),completionSnapshot:()=>({groups:new Map()}),
+    completionMarkup:()=>'<span>No loaded card listings</span>'});
   vm.runInContext(app.slice(app.indexOf('  function renderLibrary('),app.indexOf('  function openLibraryGroup('))+'\nthis.render=renderLibrary;',context);context.render();
   assert.match($('#library-list').innerHTML,/Card listings unavailable/);assert.match($('#library-list').innerHTML,/1 sealed listings/);assert.match($('#library-list').innerHTML,/Sealed products only/);
   assert.match($('#library-list').innerHTML,/data-library-group="group:sealed">/);

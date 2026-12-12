@@ -26,7 +26,7 @@ function harness({ legacy = false } = {}) {
     setTimeout(fn) { timers.set(++sequence, fn); return sequence; }, clearTimeout(id) { timers.delete(id); },
     matchMedia: () => ({ matches: true, addEventListener() {} }),
     wireArtworkViewer() {}, wireCardScan() {}, wireCatalogComps() {}, wireWatchlist() {},
-    showCardSection() {}, renderCatalogResults() {}, openCatalogCard() {}, renderScannerResults() {}
+    showCardSection() {}, renderCatalogResults() {}, openCatalogCard() {}, renderScannerResults() {}, renderActive() {}
   });
   const source = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
   const feedback = source.slice(source.indexOf('  let catalogFeedbackTimer;'), source.indexOf('  function wireArtworkViewer()'));
@@ -111,6 +111,7 @@ test('early settings initialization tolerates old markup and contains a backup w
     const context = vm.createContext({
       $: selector => selector === '#backup-status' ? status : null, APP_VERSION: 'old-executed-build', wired: false,
       wireBackup() { if (failing) throw Error('Unavailable'); }, backup: { refresh() { refreshed = true; } }
+      ,prepareCollectionStorage:()=>true,applyCollection(){},collectionState:()=>({})
     });
     await vm.runInContext(initialization + '\n}\nboot();', context);
     assert.equal(refreshed, !failing);

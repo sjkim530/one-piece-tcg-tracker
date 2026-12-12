@@ -59,6 +59,7 @@
 <script src="data.js?v=1.18.1"></script>
 <script src="engine.js?v=1.18.1"></script>
 <script src="collection.js?v=1.18.1"></script>
+<script src="transactions.js"></script>
 <script src="backup.js"></script>
 <script src="card-scan.js"></script>
 <script src="market-analysis.js"></script>
@@ -931,20 +932,32 @@
     items: [{ id: 'i1', colId: 'c1', key: '123', printing: 'Foil', qty: 2, paid: 10, note: 'First pull' }],
     opens: [{ id: 'o1', setId: 'OP-16', boxes: 1, cost: 110, date: '2026-11-14' }],
     watch: [{ key: '123:Foil', id: '123', printing: 'Foil', buy: 1000, sell: null, shipping: 500 }],
-    comps: [{ id: 's1', key: '123:Foil', sold: '2026-11-14', condition: 'NM', price: 1400, shipping: 100 }]
+    comps: [{ id: 's1', key: '123:Foil', sold: '2026-11-14', condition: 'NM', price: 1400, shipping: 100 }],
+    transactions: [OQ_TRANSACTIONS.make({ key: '123', printing: null, type: 'trade', qty: 1,
+      date: '2026-12-12', total: 0, note: 'Received a card', name: 'Luffy', number: 'OP01-003' }, 't1', 100)]
   });
 
-  it('round-trips holdings, finish, notes, openings, watch targets, and sales', () => {
+  it('round-trips holdings, finish, notes, openings, watch targets, sales, and transactions', () => {
     const data = backupFixture();
     eq(OQ_BACKUP.decode(OQ_BACKUP.encode(data)), data);
+  });
+
+  it('restores legacy v1 backups with an empty transaction log and preserves present transactions', () => {
+    const backup = JSON.parse(OQ_BACKUP.encode(backupFixture()));
+    backup.version = 1;
+    eq(OQ_BACKUP.decode(JSON.stringify(backup)), backup.data);
+    delete backup.data.transactions;
+    eq(OQ_BACKUP.decode(JSON.stringify(backup)).transactions, []);
   });
 
   it('rejects duplicate IDs, incomplete sections, and unknown versions before restore', () => {
     const backup = JSON.parse(OQ_BACKUP.encode(backupFixture()));
     const invalid = [
-      { ...backup, version: 2 },
+      { ...backup, version: 99 },
       { ...backup, data: { ...backup.data, opens: undefined } },
-      { ...backup, data: { ...backup.data, items: [...backup.data.items, ...backup.data.items] } }
+      { ...backup, data: { ...backup.data, transactions: undefined } },
+      { ...backup, data: { ...backup.data, items: [...backup.data.items, ...backup.data.items] } },
+      { ...backup, data: { ...backup.data, transactions: [...backup.data.transactions, ...backup.data.transactions] } }
     ];
     for (const bad of invalid) {
       let rejected = false;
