@@ -6,7 +6,7 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '4.3.0';
+  const APP_VERSION = '4.4.0';
   const NAV = OQ_NAV;
 
   const $  = (s, r) => (r || document).querySelector(s);
@@ -1403,9 +1403,10 @@
 
   function loadMarketSummary(today) {
     const feedStamp = S.catalogFeed?.updated;
-    if (marketSummary?.today !== today || marketSummary.feedStamp !== feedStamp) marketSummary = null;
+    const feedSource = S.catalogFeed?.source;
+    if (marketSummary?.today !== today || marketSummary.feedStamp !== feedStamp || marketSummary.feedSource !== feedSource) marketSummary = null;
     if (!marketSummary) {
-      const request = { today, feedStamp };
+      const request = { today, feedStamp, feedSource };
       request.result = fetch('./market-summary.json', { cache: 'no-cache' }).then(async response => {
         if (!response.ok) throw new Error('Market summary unavailable');
         const summary = await response.json();
@@ -1712,15 +1713,22 @@
     Hold: 'Hold',
     'Insufficient data': 'No clear signal'
   };
-  const scannerOrder = ['Sell Now', 'Buy Now', 'Hold', 'Insufficient data'];
+  const scannerOrder = OQ_DASHBOARD.calls;
   let scannerLimit = scannerPage;
   let scannerRun;
+  let scannerView = 'signals';
+
+  function scannerCurrent(run) {
+    return scannerRun === run && run.cards === S.cards && run.feed === S.catalogFeed;
+  }
 
   function renderSignals() {
     const today = Math.floor(Date.now() / 86400000);
-    if (scannerRun?.cards !== S.cards || scannerRun.today !== today) {
-      scannerRun = { cards: S.cards, today };
-      catalogOptions($('#sig-set'), [['', 'All sets'], ...browseSets().map(set => [set.id, set.name])]);
+    if (scannerRun?.cards !== S.cards || scannerRun.today !== today || scannerRun.feed !== S.catalogFeed) {
+      scannerRun = { cards: S.cards, today, feed: S.catalogFeed };
+      const groups = NAV.libraryRows(S.cards, S.catalogGroups, S.products).filter(group => group.cardCount);
+      catalogOptions($('#sig-set'), [['', 'All source sets'], ...groups.map(group => [group.key,
+        group.code + ' · ' + group.name + (group.saved ? ' (saved grouping)' : '')])]);
       const rarities = [...new Set(S.cards.map(card => E.rarityBadge(card).label))].sort();
       catalogOptions($('#sig-rarity'), [['', 'All rarities'], ...rarities.map(rarity => [rarity, rarity])]);
       scanSignals(scannerRun);
@@ -1731,44 +1739,71 @@
   async function scanSignals(run) {
     try {
       const summary = await loadMarketSummary(run.today);
-      if (!summary) await S.historyWrite;
-      const entries = run.cards.flatMap(card => {
+      if (!scannerCurrent(run)) return;
+      const groups = new Map(NAV.libraryRows(run.cards, S.catalogGroups, S.products).map(group => [group.key, group]));
+      const entries = [...new Map(run.cards.flatMap(card => {
         const printings = new Set([card.printing, card.alt_printing?.printing].filter(value => value != null));
         if (!printings.size) printings.add(null);
-        return [...printings].map(printing => ({
-          card, printing, key: E.cardKey(card), rarity: E.rarityBadge(card).label,
-          id: JSON.stringify([String(card.id), printing])
-        }));
+        return [...printings].map(printing => {
+          const group = groups.get(NAV.groupKey(card));
+          const source = group ? group.code + ' · ' + group.name + (group.saved ? ' (saved grouping)' : '') : card.set_name || setName(card.set_id);
+          const rarity = E.rarityBadge(card).label;
+          const id = JSON.stringify([String(card.id), printing]);
+          return { card, printing, key: E.cardKey(card), rarity, source, id,
+            holdingId: holdingKey(E.cardKey(card), printing),
+            search: searchWords([card.card_name, card.card_set_id, rarity, printing, source].join(' ')),
+            number: searchWords(NAV.printedNumber(card)).replace(/ /g, '') };
+        });
+      }).map(entry => [entry.id, entry])).values()];
+      const pending = [];
+      const initial = entries.map(entry => {
+        const saved = summary && entry.printing != null ? summaryRow(summary, entry.card, entry.printing) : null;
+        const latest = saved?.latest;
+        const rarity = E.rarityBadge(entry.card).text;
+        const validAnalysis = latest?.[0] >= run.today - 3 && latest[0] <= run.today &&
+          (saved?.analysis?.call === 'Insufficient data' && typeof saved.analysis.reason === 'string' ||
+            saved?.analysis?.rarity === rarity && saved.analysis.day === latest?.[0] && saved.analysis.market === latest?.[1] &&
+            ['Buy Now', 'Sell Now', 'Hold'].includes(saved.analysis.call));
+        const movements = OQ_DASHBOARD.cachedMovements(saved?.movements, latest, summary?.movementsVersion, run.today);
+        if (entry.printing != null && (!validAnalysis || !movements)) pending.push(entry);
+        return { ...entry, latest, movements, analysisPending: !validAnalysis && entry.printing != null,
+          analysis: validAnalysis ? saved.analysis : OQ_MARKET.analyze([], run.today, rarity) };
       });
-      const evaluate = (entry, points) => {
-        points = entry.printing == null ? [] : points;
-        const savedSummary = summary && entry.printing != null
-          ? summaryRow(summary, entry.card, entry.printing) : null;
-        const latest = savedSummary?.latest || points.at(-1);
-        const effectiveRarity = E.rarityBadge(entry.card).text;
-        const analysis = savedSummary && savedSummary.analysis.rarity === effectiveRarity && latest[0] >= run.today - 3 && latest[0] <= run.today
-          ? savedSummary.analysis : OQ_MARKET.analyze(latest ? (summary ? [latest] : points) : [], run.today, effectiveRarity);
-        return {
-          ...entry, analysis, latest,
-          search: searchWords([entry.card.card_name, entry.card.card_set_id, entry.rarity].join(' ')),
-          number: searchWords(entry.card.card_set_id).replace(/ /g, '')
-        };
-      };
-      const progress = (done, total) => {
-        if (scannerRun === run && (done % 16 === 0 || done === total)) {
-          $('#sig-status').textContent = `Scanning price history (${done} of ${total})…`;
-        }
-      };
-      const result = summary ? { rows: entries.map(entry => evaluate(entry, [])) } :
-        await OQ_HISTORY.scan(entries, evaluate, progress);
-      if (scannerRun !== run) return;
-      Object.assign(run, result);
+      run.rows = initial;
       run.summaryDay = summary?.day;
+      run.movementLoading = pending.length;
+      renderScannerResults();
+      if (pending.length) {
+        await S.historyWrite;
+        if (!scannerCurrent(run)) return;
+        const progress = (done, total) => {
+          if (scannerCurrent(run) && (done % 16 === 0 || done === total)) {
+            run.progress = `Loading exact price history (${done} of ${total} groups)…`;
+            $('#sig-status').textContent = run.progress;
+          }
+        };
+        const result = await OQ_HISTORY.scan(pending, (entry, points) => {
+          const movements = OQ_DASHBOARD.movements(points, run.today);
+          return { ...entry, latest: movements.latest, movements, analysisPending: false,
+            analysis: OQ_MARKET.analyze(points, run.today, E.rarityBadge(entry.card).text) };
+        }, progress);
+        if (!scannerCurrent(run)) return;
+        const loaded = new Map(result.rows.map(row => [row.id, row]));
+        run.rows = initial.map(row => loaded.get(row.id) || row);
+        run.unavailable = result.unavailable;
+        run.storageUnavailable = result.storageUnavailable;
+      }
+      if (!scannerCurrent(run)) return;
+      run.movementLoading = 0;
+      run.complete = true;
       renderScannerResults();
       renderSignalTracking(run);
     } catch (error) {
-      if (scannerRun !== run) return;
+      if (!scannerCurrent(run)) return;
       run.error = true;
+      run.movementLoading = 0;
+      if (run.rows) run.rows = run.rows.map(row => row.analysisPending ? { ...row, analysisPending: false,
+        analysis: { call: 'Insufficient data', reason: 'Price history could not load. Retry history to check this printing.' } } : row);
       renderScannerResults();
       console.warn('[optcg] market scan failed', error);
     }
@@ -1782,7 +1817,7 @@
       if (!response.ok) throw new Error('Report unavailable');
       const report = await response.json();
       if (report.version !== 2 || report.strategy !== OQ_MARKET.strategy || !Array.isArray(report.results)) throw new Error('Unknown report format');
-      if (scannerRun !== run) return;
+      if (!scannerCurrent(run)) return;
       if (!report.trackedDays) {
         host.textContent = 'Forward tracking for the near-high Sell rule with the 90-day high guard starts with the next daily snapshot. Earlier strategies are excluded.';
         return;
@@ -1802,7 +1837,7 @@
             </p>
         </div>`).join('');
     } catch {
-      if (scannerRun === run) host.textContent = 'The current-rule forward report is unavailable. The daily price job publishes it separately from results under earlier rules.';
+      if (scannerCurrent(run)) host.textContent = 'The current-rule forward report is unavailable. The daily price job publishes it separately from results under earlier rules.';
     }
   }
 
@@ -1864,82 +1899,96 @@
     return note + `<span class="small scanner-condition"><strong>${name}</strong> needs ${esc(needs.join(' · '))}</span>`;
   }
 
+  function scannerState() {
+    return { scope: $('#sig-scope').value, call: $('#sig-call').value, group: $('#sig-set').value,
+      rarity: $('#sig-rarity').value, min: $('#sig-min').valueAsNumber, max: $('#sig-max').valueAsNumber,
+      badPrice: !!($('#sig-min').validity?.badInput || $('#sig-max').validity?.badInput),
+      query: searchWords($('#sig-search').value), period: Number($('#sig-period').value),
+      sort: $('#sig-sort').value, view: scannerView };
+  }
+
   function renderScannerResults() {
     const run = scannerRun;
-    const status = $('#sig-status');
-    const results = $('#sig-results');
-    const counts = $('#sig-counts');
-    const more = $('#sig-more');
-    const retry = $('#sig-retry');
+    const status = $('#sig-status'), results = $('#sig-results'), counts = $('#sig-counts');
+    const state = scannerState();
+    const more = $('#sig-more'), retry = $('#sig-retry');
     retry.hidden = !(run?.error || run?.unavailable || run?.storageUnavailable);
+    $('#sig-freshness').textContent = catalogDate();
+    $('#sig-scope-note').textContent = state.scope === 'owned'
+      ? 'Owned product + finish, counted once. Prices and signals reference raw near-mint cards; graded and manual holding values are not used.'
+      : 'Each product and finish counts once. Prices and signals reference raw near-mint cards.';
+    const activeFilters = ['group', 'rarity'].filter(key => state[key]).length + Number(Number.isFinite(state.min)) + Number(Number.isFinite(state.max));
+    $('#sig-filter-count').textContent = activeFilters ? '(' + activeFilters + ' active)' : '';
+    $$('[data-sig-scope]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.sigScope === state.scope)));
+    $$('[data-sig-view]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.sigView === state.view)));
+    results.setAttribute('aria-busy', String(!run?.complete && !run?.error));
     if (!run?.rows) {
-      status.textContent = run?.error ? 'Could not complete the scan.' : 'Loading price history…';
-      results.replaceChildren();
-      counts.replaceChildren();
+      status.textContent = run?.error ? 'Price history could not load. Retry to check the market.' : 'Loading market recommendations and exact price changes…';
+      results.innerHTML = '<div class="market-empty">' + (run?.error ? 'Market data is unavailable.' : 'Checking recorded prices…') + '</div>';
+      counts.innerHTML = scannerOrder.map(call => `<button type="button" class="market-count" data-call="${esc(call)}" disabled><span>${esc(signalLabels[call])}</span><strong>—</strong></button>`).join('');
+      $('#sig-matches').textContent = 'Checking printings…';
+      $('#sig-coverage').textContent = '';
       $('#sig-tracking').textContent = '';
       more.hidden = true;
       return;
     }
-    const ownedOnly = $('#sig-scope').value === 'owned';
-    const owned = ownedOnly ? new Set(C.livePlaced(S.items, S.cols)
-      .map(item => holdingKey(item.key, holdingPrinting(item)))) : null;
-    const call = $('#sig-call').value;
-    const set = $('#sig-set').value;
-    const rarity = $('#sig-rarity').value;
-    const min = $('#sig-min').valueAsNumber * 100;
-    const max = $('#sig-max').valueAsNumber * 100;
-    const query = searchWords($('#sig-search').value);
-    const tokens = query ? query.split(' ') : [];
-    const compact = tokens.join('');
-    const totals = Object.fromEntries(scannerOrder.map(label => [label, 0]));
-    const filtered = [];
-    for (const row of run.rows) {
-      const market = row.latest?.[1];
-      if ((owned && !owned.has(holdingKey(row.key, row.printing))) ||
-          (set && row.card.set_id !== set) || (rarity && row.rarity !== rarity) ||
-          (Number.isFinite(min) && (market == null || market < Math.round(min))) ||
-          (Number.isFinite(max) && (market == null || market > Math.round(max))) ||
-          (query && !row.number.startsWith(compact) && !tokens.every(token => row.search.includes(token)))) continue;
-      totals[row.analysis.call]++;
-      if (!call || call === row.analysis.call) filtered.push(row);
+    const owned = OQ_DASHBOARD.ownedPrintings(C.livePlaced(S.items, S.cols), item => holdingPrinting(item), holdingKey, C.qtyOf);
+    const selected = OQ_DASHBOARD.select(run.rows, state, owned, NAV.matchesGroup);
+    if (selected.invalid) {
+      status.textContent = selected.invalid;
+      $('#sig-matches').textContent = 'Check the price range';
+      $('#sig-coverage').textContent = 'Correct the price filters or use Clear all.';
+      counts.innerHTML = scannerOrder.map(call => `<button type="button" class="market-count" data-call="${esc(call)}" disabled><span>${esc(signalLabels[call])}</span><strong>—</strong></button>`).join('');
+      results.innerHTML = `<div class="market-empty">${esc(selected.invalid)}</div>`;
+      more.hidden = true;
+      return;
     }
-    filtered.sort((a, b) => scannerOrder.indexOf(a.analysis.call) - scannerOrder.indexOf(b.analysis.call) ||
-      Math.abs(b.analysis.momentum || 0) - Math.abs(a.analysis.momentum || 0) ||
-      (b.latest?.[1] || 0) - (a.latest?.[1] || 0) || a.id.localeCompare(b.id));
-    counts.innerHTML = scannerOrder.map(label => `<button class="btn market-call" data-call="${esc(label)}"
-      aria-pressed="${label === call}">${esc(signalLabels[label])} · ${totals[label].toLocaleString()}</button>`).join('');
-    const unavailable = run.unavailable ? ` ${run.unavailable} archive groups could not load.` : '';
-    const storage = run.storageUnavailable ? ' Browser snapshots could not load.' : '';
-    const snapshot = run.summaryDay == null ? '' : ' Daily snapshot ' + OQ_HISTORY.dateLabel(run.summaryDay) + '.';
-    status.textContent = `${filtered.length.toLocaleString()} matching printings.` + snapshot + unavailable + storage;
-    const display = filtered.slice(0, scannerLimit);
+    const checking = selected.base.filter(row => row.analysisPending).length;
+    counts.innerHTML = scannerOrder.map(call => `<button type="button" class="market-count" data-call="${esc(call)}" aria-pressed="${call === state.call}" ${checking ? 'disabled' : ''}>
+      <span>${esc(signalLabels[call])}</span><strong>${checking ? '—' : selected.counts[call].toLocaleString()}</strong><small>${checking ? 'Checking recommendations' : call === state.call ? 'Selected · tap to clear' : 'View printings'}</small></button>`).join('');
+    $('#sig-count-note').textContent = 'Unique printings after scope, search and filters, before recommendation or mover view.' + (checking ? ` ${checking.toLocaleString()} still checking.` : '');
+    $('#sig-matches').textContent = selected.rows.length.toLocaleString() + (selected.rows.length === 1 ? ' matching printing' : ' matching printings');
+    $('#sig-coverage').textContent = `${state.period}-day price change · ${selected.covered.toLocaleString()} comparable · ${selected.excluded.toLocaleString()} unavailable or still loading before view filters. Flat prices are excluded from movers.`;
+    const notices = [];
+    if (run.movementLoading) notices.push(run.progress || 'Loading exact price comparisons…');
+    if (run.summaryDay != null) notices.push('Daily snapshot ' + OQ_HISTORY.dateLabel(run.summaryDay) + '.');
+    if (run.error) notices.push('Some history could not load. Retry to complete the dashboard.');
+    if (run.unavailable) notices.push(`${run.unavailable} archive groups could not load; results may be partial.`);
+    if (run.storageUnavailable) notices.push('Browser price snapshots could not load; shared archive results are shown.');
+    const stale = selected.base.filter(row => row.latest && row.latest[0] < run.today - 3).length;
+    const future = selected.base.filter(row => row.movements?.future).length;
+    if (stale) notices.push(`${stale.toLocaleString()} stale printings excluded from movers.`);
+    if (future) notices.push(`${future.toLocaleString()} future-dated series excluded from movers.`);
+    status.textContent = notices.join(' ');
+    const display = selected.rows.slice(0, scannerLimit);
+    const signed = value => (value > 0 ? '+' : value < 0 ? '−' : '') + Math.abs(value * 100).toFixed(1) + '%';
     results.innerHTML = display.map(row => {
       const { card, analysis, latest } = row;
-      const label = [card.card_set_id, card.set_name || setName(card.set_id), row.rarity, row.printing].filter(Boolean).join(' · ');
-      return `<button class="scanner-card signal-row" type="button" data-id="${esc(row.id)}">
-        <span class="signal-art">${cardArt(card)}</span>
-        <span class="signal-identity"><strong>${esc(card.card_name)}</strong>
-          <span class="small muted">${esc(label)}</span>
-          <span class="market-call" data-call="${esc(analysis.call)}">${esc(signalLabels[analysis.call])}</span>
-          ${marketContextMarkup(analysis)}
-        </span>
-        <span class="signal-quote">
-          <span class="small muted">TCGplayer Market Price</span>
-          <strong>${latest ? E.money(latest[1] / 100, 2) : 'Unavailable'}</strong>
-          <span class="small muted">${latest ? esc(OQ_HISTORY.dateLabel(latest[0])) +
-            (latest[0] < run.today - 3 ? ' · Stale quote' : '') : 'No recorded quote'}</span>
-          ${latest?.[2] > 0 ? `<span class="small">Low listing ${E.money(latest[2] / 100, 2)}</span>` : ''}
-          ${analysis.horizon ? `<span class="small">${analysis.horizon}-day trend ${analysis.momentum > 0 ? '+' : ''}${E.pct(analysis.momentum, 2)}</span>` : ''}
-        </span>
-        <span class="signal-rules">${scannerExplanation(analysis)}</span>
+      const period = row.movements?.periods.find(period => period.days === state.period);
+      const change = period?.change;
+      const title = C.cardTitle(card.card_name, card.card_set_id);
+      const variant = [row.rarity, row.printing || 'Finish unknown'].filter(Boolean).join(' · ');
+      const quoteDate = latest ? OQ_HISTORY.dateLabel(latest[0]) + (latest[0] < run.today - 3 ? ' · Stale' : '') : 'No recorded quote';
+      const changeNote = row.movements?.future ? 'Future-dated series' : row.movements && !row.movements.fresh ? 'Stale or missing quote' : period?.reason || (run.movementLoading ? 'Loading exact comparison…' : 'Exact comparison unavailable');
+      const dates = latest && period ? `${period.baseline == null ? 'Target' : 'Baseline'} ${OQ_HISTORY.dateLabel(period.target)} · As of ${OQ_HISTORY.dateLabel(latest[0])}` : '';
+      return `<button class="scanner-card market-card" type="button" data-id="${esc(row.id)}">
+        <span class="market-art">${cardArt(card)}</span>
+        <span class="market-identity"><span class="market-number">${esc(NAV.printedNumber(card) || 'No printed number')}</span><strong>${esc(title)}</strong>
+          <span class="market-meta">${esc(variant)}</span><span class="market-source">${esc(row.source)}</span>
+          <span class="market-call" data-call="${esc(row.analysisPending ? 'Loading' : analysis.call)}">${esc(row.analysisPending ? 'Checking' : signalLabels[analysis.call] || 'No clear signal')}</span></span>
+        <span class="market-prices"><span class="market-price"><span>Recorded Market Price</span><strong>${latest ? E.money(latest[1] / 100, 2) : 'Unavailable'}</strong><small>${esc(quoteDate)}</small></span>
+          <span class="market-change" data-direction="${change == null || change === 0 ? 'flat' : change > 0 ? 'up' : 'down'}"><span>${state.period}-day price change</span><strong>${change == null ? '—' : signed(change)}</strong>
+            <small>${change == null ? esc(changeNote) : change === 0 ? 'Flat' : 'Exact recorded prices'}</small><small>${esc(dates)}</small></span></span>
+        <span class="market-reason">${esc(row.analysisPending ? 'Checking the existing recommendation rules…' : analysis.reason)}</span>
       </button>`;
-    }).join('') || '<p class="muted">No printings match these filters.</p>';
-    more.hidden = filtered.length <= scannerLimit;
+    }).join('') || `<div class="market-empty"><strong>${run.movementLoading ? 'Still checking exact price changes' : state.scope === 'owned' && !owned.size ? 'No linked collection printings' : 'No printings match this view'}</strong><p>${run.movementLoading ? 'Results will appear when recorded history is ready.' : state.scope === 'owned' && !owned.size ? 'Add cards to a live binder with a known finish, or choose All cards.' : 'Try another period, clear the selected recommendation, or clear your filters.'}</p></div>`;
+    more.hidden = selected.rows.length <= scannerLimit;
+    more.textContent = `Show more printings (${Math.min(scannerLimit, selected.rows.length)} of ${selected.rows.length.toLocaleString()})`;
   }
 
   function wireSignals() {
     const reset = () => { scannerLimit = scannerPage; renderSignals(); };
-    for (const filter of ['scope', 'call', 'set', 'rarity']) on('#sig-' + filter, 'change', reset);
+    for (const filter of ['scope', 'call', 'set', 'rarity', 'period', 'sort']) on('#sig-' + filter, 'change', reset);
     for (const filter of ['search', 'min', 'max']) on('#sig-' + filter, 'input', reset);
     on('#sig-counts', 'click', event => {
       const button = event.target.closest('[data-call]');
@@ -1947,14 +1996,26 @@
       const select = $('#sig-call');
       select.value = select.value === button.dataset.call ? '' : button.dataset.call;
       reset();
-      $('#sig-counts').querySelector(`[data-call="${button.dataset.call}"]`)?.focus();
+      $('#sig-counts').querySelector(`[data-call="${button.dataset.call}"]`)?.focus({ preventScroll: true });
     });
-    on('#sig-retry', 'click', () => { scannerRun = null; reset(); });
+    on('.market-scope', 'click', event => {
+      const button = event.target.closest('[data-sig-scope]');
+      if (button) { $('#sig-scope').value = button.dataset.sigScope; reset(); }
+    });
+    on('#sig-views', 'click', event => {
+      const button = event.target.closest('[data-sig-view]');
+      if (button) { scannerView = button.dataset.sigView; reset(); }
+    });
+    on('#sig-clear', 'click', () => {
+      for (const name of ['call', 'search', 'set', 'rarity', 'min', 'max']) $('#sig-' + name).value = '';
+      reset();
+    });
+    on('#sig-retry', 'click', () => { marketSummary = null; scannerRun = null; renderSignals(); });
     on('#sig-more', 'click', () => {
       const previous = scannerLimit;
       scannerLimit += scannerPage;
       renderScannerResults();
-      $('#sig-results').children[previous]?.focus();
+      $('#sig-results').children[previous]?.focus({ preventScroll: true });
     });
     on('#sig-results', 'click', event => {
       const button = event.target.closest('[data-id]');

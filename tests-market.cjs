@@ -395,7 +395,7 @@ test('Issho observed December 3 prices and explicit December 2 screenshot append
 
 function fixture() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'optcg-market-'));
-  for (const file of ['market-analysis.js', 'build-market-summary.cjs', 'track-market-signals.cjs']) fs.copyFileSync(path.join(__dirname, file), path.join(dir, file));
+  for (const file of ['market-analysis.js', 'market-dashboard.js', 'price-history.js', 'build-market-summary.cjs', 'track-market-signals.cjs']) fs.copyFileSync(path.join(__dirname, file), path.join(dir, file));
   const archive = path.join(dir, 'price-history'); fs.mkdirSync(archive);
   const cards = { '1': { rarity: 'R' }, '2': { rarity: 'SR' }, '3': { rarity: 'C' }, '5': { rarity: 'R' }, '6': { rarity: 'SR' }, '7': { rarity: 'SR' } };
   const series = { '1:Foil': sellSeries(100), '2:Foil': sellSeries(20), '3:Foil': sellSeries(50000), '4:Foil': sellSeries(100), '5:Foil': sellSeries(100).slice(-18), '6:Foil': buySeries(20), '7:Foil': earlySeries() };

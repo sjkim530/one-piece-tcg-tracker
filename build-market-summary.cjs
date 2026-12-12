@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const market = require('./market-analysis');
+const dashboard = require('./market-dashboard');
 
 const archive = path.join(__dirname, 'price-history');
 const { sourceUpdatedAt } = JSON.parse(fs.readFileSync(path.join(archive, 'status.json'), 'utf8'));
@@ -34,10 +35,11 @@ for (let bucket = 0; bucket < 256; bucket++) {
       const quote = points.findLast(point => point[0] <= date);
       recent.push([quote?.[0] === date ? quote[1] : null, market.marketWindow(points, date)]);
     }
-    rows[key] = { latest, analysis, sealed, recent };
+    rows[key] = { latest, analysis, sealed, recent, movements: dashboard.packMovements(points, day) };
   }
 }
 if (!Object.keys(rows).length) throw new Error('Market summary is empty');
 const output = process.argv[2] || path.join(__dirname, 'market-summary.json');
-fs.writeFileSync(output, JSON.stringify({ version: market.summaryVersion, strategy: market.strategy, day, sourceUpdatedAt, rows }) + '\n');
+fs.writeFileSync(output, JSON.stringify({ version: market.summaryVersion, strategy: market.strategy, day, sourceUpdatedAt,
+  movementsVersion: dashboard.movementVersion, rows }) + '\n');
 console.log('Published market summary for ' + Object.keys(rows).length + ' price series');

@@ -41,7 +41,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="icons/jolly-roger-apple-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/jolly-roger-192.png">
 
-<link rel="stylesheet" href="styles.css?v=4.3.0">
+<link rel="stylesheet" href="styles.css?v=4.4.0">
 </head>
 <body class="v4-shell" data-page="library">
 
@@ -533,33 +533,48 @@
       </div>
     </section>
 
-    <section class="view hidden market-scanner" id="view-signals" role="tabpanel" data-view="signals" aria-labelledby="tab-signals">
-      <h1 id="sig-title">Market Scanner</h1>
-      <div class="scanner-filters">
-        <label class="fld"><span>Scope</span><select id="sig-scope">
-          <option value="all">All Cards</option><option value="owned">My Collection</option>
-        </select></label>
-        <label class="fld"><span>Call</span><select id="sig-call">
-          <option value="">All signals</option><option value="Buy Now">Buy</option><option value="Sell Now">Sell</option>
-          <option value="Hold">Hold</option><option value="Insufficient data">No clear signal</option>
-        </select></label>
-        <label class="fld"><span>Search</span><input type="search" id="sig-search" placeholder="Name or card number"></label>
-        <label class="fld"><span>Set</span><select id="sig-set"><option value="">All sets</option></select></label>
-        <label class="fld"><span>Rarity / variant</span><select id="sig-rarity"><option value="">All rarities</option></select></label>
-        <label class="fld"><span>Minimum market price ($)</span><input id="sig-min" type="number" min="0" step="0.01" placeholder="0"></label>
-        <label class="fld"><span>Maximum market price ($)</span><input id="sig-max" type="number" min="0" step="0.01" placeholder="Any"></label>
+    <section class="view hidden market-dashboard" id="view-signals" role="tabpanel" data-view="signals" aria-labelledby="tab-signals">
+      <div class="market-heading"><div><h1 id="sig-title">Market</h1>
+        <p>Find a signal. Follow the price.</p></div><span class="market-source-tag">TCGplayer · Raw near-mint</span></div>
+      <p id="sig-freshness" class="market-freshness"></p>
+      <div class="market-scope" role="group" aria-label="Market scope">
+        <button type="button" data-sig-scope="all" aria-pressed="true">All cards</button>
+        <button type="button" data-sig-scope="owned" aria-pressed="false">My Collection</button>
       </div>
-      <div class="scanner-toolbar">
-        <p id="sig-status" class="small muted" role="status"></p>
-        <button id="sig-retry" class="btn" type="button" hidden>Scan again</button>
+      <select id="sig-scope" hidden aria-label="Market scope"><option value="all">All cards</option><option value="owned">My Collection</option></select>
+      <p id="sig-scope-note" class="market-caption">Each product and finish counts once.</p>
+      <div id="sig-counts" class="market-counts" aria-label="Filter by recommendation"></div>
+      <p id="sig-count-note" class="market-caption">Unique printings after scope, search and filters, before recommendation or mover view.</p>
+      <div class="market-view-controls">
+        <div id="sig-views" class="market-segments" role="group" aria-label="Market view">
+          <button type="button" data-sig-view="signals" aria-pressed="true">Signals</button>
+          <button type="button" data-sig-view="gainers" aria-pressed="false">Gainers</button>
+          <button type="button" data-sig-view="decliners" aria-pressed="false">Decliners</button>
+        </div>
+        <label class="fld market-period"><span>Price change</span><select id="sig-period">
+          <option value="7">7-day price change</option><option value="30" selected>30-day price change</option><option value="90">90-day price change</option>
+        </select></label>
       </div>
-      <div id="sig-counts" class="scanner-counts"></div>
-      <div id="sig-results" class="scanner-results"></div>
-      <button id="sig-more" class="btn" type="button" hidden>Show more cards</button>
+      <div class="market-search"><label class="fld"><span>Search cards</span><input type="search" id="sig-search" placeholder="Name, card number, set or finish"></label>
+        <button type="button" class="btn ghost" id="sig-clear">Clear all</button></div>
+      <details class="market-filters"><summary>Filters <span id="sig-filter-count"></span></summary>
+        <div class="market-filter-grid">
+          <label class="fld"><span>Source set</span><select id="sig-set"><option value="">All source sets</option></select></label>
+          <label class="fld"><span>Rarity / variant</span><select id="sig-rarity"><option value="">All rarities</option></select></label>
+          <label class="fld"><span>Minimum price ($)</span><input id="sig-min" type="number" min="0" step="0.01" placeholder="0"></label>
+          <label class="fld"><span>Maximum price ($)</span><input id="sig-max" type="number" min="0" step="0.01" placeholder="Any"></label>
+        </div>
+      </details>
+      <div class="market-results-toolbar"><div><h2 id="sig-matches">Checking printings…</h2><p id="sig-coverage" class="market-caption"></p></div>
+        <label class="fld"><span>Sort</span><select id="sig-sort"><option value="recommended">Recommended</option><option value="change-high">Price change: high to low</option><option value="change-low">Price change: low to high</option><option value="price-high">Price: high to low</option><option value="price-low">Price: low to high</option><option value="name">Name: A–Z</option></select></label></div>
+      <select id="sig-call" hidden aria-label="Recommendation"><option value="">All signals</option><option value="Buy Now">Buy</option><option value="Sell Now">Sell</option><option value="Hold">Hold</option><option value="Insufficient data">No clear signal</option></select>
+      <div class="market-status"><p id="sig-status" role="status"></p><button id="sig-retry" class="btn" type="button" hidden>Retry history</button></div>
+      <div id="sig-results" class="scanner-results" aria-busy="true"></div>
+      <button id="sig-more" class="btn" type="button" hidden>Show more printings</button>
       <details class="market-rules scanner-tracking">
-        <summary>Forward signal performance</summary>
-        <p class="small muted">The daily job records the flags before outcomes are known. It compares them with unflagged cards of similar price and the same card type on the same date.</p>
-        <p class="small muted">Modeled returns assume a purchase at the lowest listing and a sale at Market Price, with standard TCGplayer seller fees and $5 seller shipping. Acquisition shipping and buyer tax are excluded. Repeated printings and overlapping dates can affect the results.</p>
+        <summary>Advanced · Forward signal performance</summary>
+        <p class="small muted">The daily job records flags before outcomes are known and compares them with unflagged cards of similar price and card type on the same date.</p>
+        <p class="small muted">Modeled returns assume buying at the lowest listing and selling at Market Price, with standard TCGplayer seller fees and $5 seller shipping. Acquisition shipping and buyer tax are excluded. Repeated printings and overlapping dates can affect results.</p>
         <div id="sig-tracking" class="small muted"></div>
       </details>
     </section>
@@ -714,10 +729,11 @@ if ('serviceWorker' in navigator) {
 <script src="source.js?v=4.1.0"></script>
 <script src="price-history.js?v=4.3.0"></script>
 <script src="market-analysis.js?v=3.15.0"></script>
+<script src="market-dashboard.js?v=4.4.0"></script>
 <script src="card-scan.js?v=3.9.0"></script>
 <script src="scan-vision.js?v=3.9.0"></script>
 <script src="backup.js?v=3.9.1"></script>
 <script src="navigation.js?v=4.1.0"></script>
-<script src="app.js?v=4.3.0"></script>
+<script src="app.js?v=4.4.0"></script>
 </body>
 </html>
