@@ -9,11 +9,11 @@ const path = require('node:path');
 function harness(options = {}) {
   let now = 0, sequence = 0, closed = 0, aborted = 0, writes = 0, lockCalls = 0, openCalls = 0, request;
   const timers = new Map(), reports = [];
-  const data = { cols: [], items: [], opens: [], watch: [], comps: [], transactions: [] };
+  const data = options.data || { cols: [], items: [], opens: [], watch: [], comps: [], transactions: [] };
   const hash = raw => crypto.createHash('sha256').update(raw).digest('hex');
   const fileData = { ...data };
   if (options.legacyFile) delete fileData.transactions;
-  const contents = JSON.stringify({ format: 'grand-line-vault', version: options.legacyFile ? 1 : 2,
+  const contents = JSON.stringify({ format: 'grand-line-vault', version: options.fileVersion || (options.legacyFile ? 1 : 2),
     savedAt: '2026-11-27T00:00:00.000Z', data: fileData }) + '\n';
   const handle = { name: 'backup.json',
     queryPermission: () => options.pendingPermission ? new Promise(() => {}) : Promise.resolve('granted'),
@@ -86,6 +86,22 @@ test('a matching legacy v1 file can be attached after canonical empty transactio
   await h.backup.connect();
   assert.equal(h.reports.at(-1).state, 'ready');
   assert.equal(h.stats().writes, 0);
+});
+
+test('legacy watch files and v3 targetless market watches keep automatic-backup file identity', async () => {
+  const old = { key: '1:Foil', id: '1', printing: 'Foil', buy: 0, sell: 1000, shipping: 500 };
+  for (const fileVersion of [1, 2, 3]) {
+    const data = { cols: [], items: [], opens: [], watch: [old], comps: [], transactions: [] };
+    const h = harness({ data, fileVersion, legacyFile: fileVersion === 1, noHandle: true });
+    await h.backup.connect();
+    assert.equal(h.reports.at(-1).state, 'ready'); assert.equal(h.stats().writes, 0);
+  }
+  const data = { cols: [], items: [], opens: [], comps: [], transactions: [], watch: [{
+    key: JSON.stringify(['2', '']), id: '2', printing: '', targetMode: 'market', marketBuy: null,
+    marketSell: 0, buy: null, sell: null, addedAt: 123
+  }] };
+  const h = harness({ data, fileVersion: 3, noHandle: true });
+  await h.backup.connect(); assert.equal(h.reports.at(-1).state, 'ready'); assert.equal(h.stats().writes, 0);
 });
 
 test('blocked or rejected IndexedDB reports error and never claims backup is on', async () => {

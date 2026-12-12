@@ -41,7 +41,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="icons/jolly-roger-apple-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/jolly-roger-192.png">
 
-<link rel="stylesheet" href="styles.css?v=4.5.0">
+<link rel="stylesheet" href="styles.css?v=4.6.0">
 </head>
 <body class="v4-shell" data-page="library">
 
@@ -61,8 +61,9 @@
       <button id="tab-collection" type="button" data-tab="collection"><i aria-hidden="true">▤</i><span>Collection</span></button>
       <button id="nav-scan" type="button" data-action="scan"><i aria-hidden="true">▣</i><span>Scan</span></button>
       <button id="tab-signals" type="button" data-tab="signals"><i aria-hidden="true">↗</i><span>Market</span></button>
-      <button id="tab-more" type="button" data-tab="more"><i aria-hidden="true">•••</i><span>More</span></button>
+      <button id="tab-more" type="button" data-tab="more" aria-describedby="nav-watch-unread-description"><i aria-hidden="true">•••</i><span>More</span><span id="nav-watch-unread" class="nav-alert-badge" aria-hidden="true" hidden></span></button>
     </nav>
+    <span id="nav-watch-unread-description" class="visually-hidden"></span>
     <div class="sync-chip" id="backup-chip" title="Collection backup"></div>
   </div>
 </header>
@@ -110,7 +111,7 @@
     <section class="view more-view hidden" id="view-more" data-view="more" aria-labelledby="more-title">
       <h1 id="more-title">More</h1>
       <div class="more-links" id="more-links">
-        <button type="button" data-route="watchlist"><span><strong>Watchlist <span id="watch-tab-count"></span></strong><small>Saved cards and price targets</small></span><span aria-hidden="true">›</span></button>
+        <button type="button" data-route="watchlist"><span><strong>Watchlist <span id="watch-tab-count"></span></strong><small>Saved cards and price targets<span id="watch-alert-count"></span></small></span><span aria-hidden="true">›</span></button>
         <button type="button" data-route="rip"><span><strong>Rip vs Buy</strong><small>Compare packs and singles</small></span><span aria-hidden="true">›</span></button>
         <button type="button" data-route="sets"><span><strong>Opening Analysis</strong><small>Booster values and expected returns</small></span><span aria-hidden="true">›</span></button>
         <button type="button" data-route="settings"><span><strong>Settings</strong><small>Backups, data and app version</small></span><span aria-hidden="true">›</span></button>
@@ -235,6 +236,7 @@
         <p class="small" id="catalog-add-status" role="status" aria-live="polite" aria-atomic="true"></p>
       </form>
       <p class="small muted" id="catalog-ownership" role="status"></p>
+      <div id="catalog-watch-save"></div>
       <button class="btn small" id="catalog-log-transaction" type="button">Log transaction</button>
       <p class="small" id="catalog-transaction-status" role="status"></p>
       <div class="segmented" id="card-sections" role="group" aria-label="Card details">
@@ -254,12 +256,13 @@
         <summary id="watch-editor-title">Set price targets</summary>
         <p class="small muted" id="watch-printing"></p>
         <form id="watch-form">
+          <label class="fld"><span>Target basis</span><select id="watch-target-mode" name="mode"><option value="market">Market Price</option><option value="legacy">Legacy lowest listing / net proceeds</option></select></label>
           <div class="watch-fields">
-            <label class="fld"><span>Buy max ($)</span><input name="buy" type="number" min="0.01" max="1000000" step="0.01"></label>
-            <label class="fld"><span>Sell net min ($)</span><input name="sell" type="number" min="0.01" max="1000000" step="0.01"></label>
-            <label class="fld"><span>Shipping ($)</span><input name="shipping" type="number" min="0" max="1000000" step="0.01"></label>
+            <label class="fld"><span id="watch-buy-label">Buy: Market Price max ($)</span><input name="buy" type="text" inputmode="decimal" autocomplete="off"></label>
+            <label class="fld"><span id="watch-sell-label">Sell: Market Price min ($)</span><input name="sell" type="text" inputmode="decimal" autocomplete="off"></label>
+            <label class="fld" id="watch-shipping-field" hidden><span>Shipping ($)</span><input name="shipping" type="text" inputmode="decimal" autocomplete="off"></label>
           </div>
-          <p class="small muted">Buy targets use the lowest listing before shipping and tax. Sell targets estimate proceeds at Market Price after TCGplayer fees and your shipping cost.</p>
+          <p class="small muted" id="watch-mode-note"></p>
           <button class="btn small" type="submit">Save targets</button>
           <button class="btn ghost small" type="button" id="watch-remove" hidden>Remove from Watchlist</button>
         </form>
@@ -629,13 +632,18 @@
     </section>
 
     <!-- ==================================================== SETTINGS ==== -->
-    <section class="view hidden market-scanner" id="view-watchlist" role="tabpanel" data-view="watchlist" aria-label="Watchlist">
+    <section class="view hidden watchlist-view" id="view-watchlist" role="tabpanel" data-view="watchlist" aria-label="Watchlist">
       <div class="catalog-head">
         <h1 id="watch-title">Watchlist</h1>
-        <button class="btn primary" type="button" id="watch-search">Find cards</button>
+        <div class="watch-card-actions"><button class="btn" type="button" id="watch-refresh">Refresh</button><button class="btn primary" type="button" id="watch-search">Find cards</button></div>
       </div>
       <p id="watch-status" class="small muted" role="status"></p>
-      <div id="watch-results" class="scanner-results"></div>
+      <p class="small muted">Market Price is a raw near-mint reference. Changes use exact recorded 7, 30 and 90-day baselines. Alerts are checked on open and refreshed quotes while the app is open.</p>
+      <details class="panel watch-alert-panel" open><summary id="watch-alert-summary">Recent alerts</summary><div class="panel-b">
+        <div class="watch-alert-toolbar"><p class="small muted">Recent alerts stay on this device and are excluded from portable backups. Restoring a backup starts new alert baselines.</p><button class="btn ghost small" type="button" id="watch-alert-read-all">Mark all read</button></div>
+        <p class="small" id="watch-alert-status" role="status"></p><div id="watch-alerts"></div>
+      </div></details>
+      <div id="watch-results" class="watch-results" aria-busy="false"></div>
     </section>
 
     <section class="view hidden" id="view-settings" role="tabpanel" data-view="settings" aria-label="Settings">
@@ -778,13 +786,14 @@ if ('serviceWorker' in navigator) {
 <script src="source.js?v=4.1.0"></script>
 <script src="price-history.js?v=4.3.0"></script>
 <script src="market-analysis.js?v=3.16.0"></script>
+<script src="watchlist.js?v=4.6.0"></script>
 <script src="market-dashboard.js?v=4.4.0"></script>
 <script src="card-scan.js?v=3.9.0"></script>
 <script src="scan-vision.js?v=3.9.0"></script>
 <script src="transactions.js?v=4.5.0"></script>
-<script src="backup.js?v=4.5.0"></script>
+<script src="backup.js?v=4.6.0"></script>
 <script src="navigation.js?v=4.1.0"></script>
 <script src="collection-progress.js?v=4.5.0"></script>
-<script src="app.js?v=4.5.1"></script>
+<script src="app.js?v=4.6.0"></script>
 </body>
 </html>

@@ -9,7 +9,7 @@ const OQ_BACKUP = (() => {
     cols: 'id name kind tradePct locked createdAt updatedAt deleted',
     items: 'id colId key oldKey printing qty cond grader grade value paid note src updatedAt deleted',
     opens: 'id setId boxes cost date updatedAt deleted',
-    watch: 'key id name number set printing buy sell shipping',
+    watch: 'key id name number set printing buy sell shipping targetMode marketBuy marketSell addedAt',
     comps: 'id key sold condition price shipping itemId grader grade',
     transactions: 'id key printing type qty date total note name number updatedAt deleted'
   };
@@ -26,8 +26,11 @@ const OQ_BACKUP = (() => {
       (row.printing == null || typeof row.printing === 'string'),
     opens: row => key(row.setId) && count(row.boxes) && amount(row.cost) && day(row.date),
     watch: row => key(row.id) && typeof row.printing === 'string' &&
-      (count(row.buy) || count(row.sell)) && (row.buy == null || count(row.buy)) &&
-      (row.sell == null || count(row.sell)) && count(row.shipping),
+      (row.targetMode !== 'market' || row.key === JSON.stringify([String(row.id), row.printing])) &&
+      (row.targetMode == null || ['legacy', 'market'].includes(row.targetMode)) &&
+      [row.buy, row.sell, row.marketBuy, row.marketSell, row.addedAt].every(value => value == null || count(value)) &&
+      (row.targetMode === 'market' ? row.buy == null && row.sell == null && (row.shipping == null || count(row.shipping)) :
+        row.marketBuy == null && row.marketSell == null && count(row.shipping)),
     comps: row => day(row.sold) && text(row.condition) &&
       count(row.price) && row.price > 0 && count(row.shipping),
     transactions: row => OQ_TRANSACTIONS.valid(row)
@@ -35,8 +38,8 @@ const OQ_BACKUP = (() => {
 
   function decode(raw) {
     const backup = JSON.parse(raw);
-    if (backup?.format !== format || ![1, 2].includes(backup.version)) {
-      throw new Error('Choose a Grand Line Vault version 1 or 2 backup.');
+    if (backup?.format !== format || ![1, 2, 3].includes(backup.version)) {
+      throw new Error('Choose a Grand Line Vault version 1, 2 or 3 backup.');
     }
     const data = {};
     for (const [name, allowed] of Object.entries(fields)) {
@@ -70,7 +73,7 @@ const OQ_BACKUP = (() => {
   }
 
   const encode = (data, date = new Date()) =>
-    JSON.stringify({ format, version: 2, savedAt: date.toISOString(), data }) + '\n';
+    JSON.stringify({ format, version: 3, savedAt: date.toISOString(), data }) + '\n';
 
   async function readFile(file) {
     if (file.size > limit) throw new Error('The backup file is larger than 8 MB.');

@@ -109,11 +109,11 @@ test('entries filters live valid rows by type and case-insensitive card, finish,
   assert.deepEqual(T.entries(null), []);
 });
 
-test('backup v2 round-trip retains complete transactions, zero, unknown finish, and tombstones', () => {
+test('backup v3 round-trip retains complete transactions, zero, unknown finish, and tombstones', () => {
   const data = empty();
   data.transactions = [row({ total: 0, printing: null }), { ...row({ type: 'sell', total: null }, 'deleted'), deleted: 1 }];
   const raw = B.encode(data);
-  assert.equal(JSON.parse(raw).version, 2);
+  assert.equal(JSON.parse(raw).version, 3);
   assert.deepEqual(decode(raw), data);
 });
 

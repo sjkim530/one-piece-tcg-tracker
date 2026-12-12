@@ -6,7 +6,7 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '4.5.1';
+  const APP_VERSION = '4.6.0';
   const NAV = OQ_NAV;
 
   const $  = (s, r) => (r || document).querySelector(s);
@@ -3033,7 +3033,7 @@
       const changed = S[key].filter(row => before.get(row.id) !== JSON.stringify(row));
       rows[key] = C.mergeRows(changed, disk.rows[key]);
     }
-    const next = { rows, watch: userRecords(disk, 'watch'), comps: userRecords(disk, 'comps') };
+    const next = { ...disk, rows, watch: userRecords(disk, 'watch'), comps: userRecords(disk, 'comps') };
     if (!writeCollection(next)) {
       applyCollection(disk);
       alert(collectionStorageError || 'Your collection change could not be saved. Free up browser storage and try again.');
@@ -3065,7 +3065,7 @@
 
   function saveUserRecords(name, rows) {
     const disk = collectionState();
-    return writeCollection({ rows: disk.rows, watch: userRecords(disk, 'watch'),
+    return writeCollection({ ...disk, rows: disk.rows, watch: userRecords(disk, 'watch'),
       comps: userRecords(disk, 'comps'), [name]: rows });
   }
 
@@ -3122,7 +3122,7 @@
         const copies = C.live(data.items).reduce((sum, item) => sum + C.qtyOf(item), 0);
         $('#backup-preview-text').textContent = `Replace this device’s saved data with ${C.live(data.cols).length} binders, ` +
           `${copies.toLocaleString()} card copies, ${C.live(data.opens).length} opening entries, ${C.live(data.transactions).length} transaction entries, ` +
-          `${data.watch.length} watch targets, and ${data.comps.length} eBay sales?`;
+          `${data.watch.length} watched printings, and ${data.comps.length} eBay sales?`;
         preview.hidden = false;
         $('#backup-cancel').focus();
       } catch (error) {
@@ -3133,12 +3133,15 @@
     on('#backup-apply', 'click', () => {
       if (!candidate) return;
       const { watch, comps, ...rows } = candidate;
-      const next = { rows, watch, comps };
+      const next = { rows, watch, comps, watchAlertEpoch: C.uid() };
       if (!writeCollection(next)) {
         status.textContent = 'Restore could not be saved. Free up browser storage and try again.';
         return;
       }
       applyCollection(next);
+      watchRun = null;
+      updateWatchAlerts(() => OQ_WATCHLIST.empty());
+      refreshWatchlist();
       runKeyMigration();
       S.curCol = null;
       transactionUndo = null;
@@ -3222,151 +3225,324 @@
     return userRecords(collectionState(), 'watch');
   }
 
-  function renderWatchEditor(card, reset = false) {
-    const editor = $('#watch-editor');
-    editor.hidden = catalogPrinting == null;
-    const key = editor.hidden ? null : printingKey(card.id, catalogPrinting);
-    if (!reset && key === watchEditorKey) return;
-    watchEditorKey = key;
-    if (editor.hidden) return;
-    const saved = watchedCards().find(row => row.key === key);
-    const form = $('#watch-form');
-    form.elements.buy.value = saved?.buy == null ? '' : saved.buy / 100;
-    form.elements.sell.value = saved?.sell == null ? '' : saved.sell / 100;
-    form.elements.shipping.value = (saved?.shipping ?? OQ_MARKET.defaultShipping) / 100;
-    $('#watch-editor-title').textContent = saved ? 'Edit Watchlist targets' : 'Set price targets';
-    $('#watch-printing').textContent = catalogPrinting || 'Default printing';
-    $('#watch-editor-status').textContent = '';
-    $('#watch-remove').hidden = !saved;
+  function watchedPrinting(id, printing, preferredKey) {
+    const rows = watchedCards().filter(row => OQ_WATCHLIST.samePrinting(row, id, printing));
+    return rows.find(row => String(row.key) === String(preferredKey)) || rows[0];
   }
 
-  function refreshWatchlist() {
-    const rows = watchedCards();
-    const today = Math.floor(Date.now() / 86400000);
-    const signature = JSON.stringify([today, rows]);
-    if (watchRun?.signature === signature && watchRun.catalog === S.byKey) {
-      if (S.tab === 'watchlist') renderWatchlist();
-      return;
+  const watchAlertKey = 'oq.watchAlerts.v1';
+  let watchAlertError = '';
+  let watchRefreshPending, watchRefreshNotice = '';
+  function watchEpoch() {
+    const disk = collectionState();
+    return disk.watchAlertEpoch || disk.backupId || 'device';
+  }
+
+  function readWatchAlerts() {
+    const raw = localStorage.getItem(watchAlertKey);
+    const saved = raw ? JSON.parse(raw) : OQ_WATCHLIST.empty();
+    return saved.epoch === watchEpoch() ? OQ_WATCHLIST.cleanState(saved, watchedCards()) : OQ_WATCHLIST.empty();
+  }
+
+  function updateWatchAlerts(update) {
+    try {
+      // No await between the latest read and write: overlapping scans never commit captured state.
+      const before = localStorage.getItem(watchAlertKey);
+      const parsed = before ? JSON.parse(before) : OQ_WATCHLIST.empty();
+      const current = parsed.epoch === watchEpoch() ? parsed : OQ_WATCHLIST.empty();
+      const next = { ...update(current), epoch: watchEpoch() };
+      if (JSON.stringify(next) !== before && !save(watchAlertKey, next)) throw new Error('storage');
+      watchAlertError = '';
+      return true;
+    } catch (_) {
+      watchAlertError = 'Alerts could not be saved on this device. Free browser storage and tap Refresh to retry.';
+      return false;
     }
+  }
 
-    const entries = rows.map(row => ({
-      ...row, card: S.byKey[row.id],
-      status: OQ_MARKET.watchTargets(row, null, today)
-    }));
-    const run = { signature, catalog: S.byKey, entries };
-    watchRun = run;
-    const available = entries.filter(row => row.card &&
-      [row.card.printing, row.card.alt_printing?.printing].includes(row.printing));
-    run.loading = available.length > 0;
-    renderWatchlist();
-    if (!run.loading) return;
+  function watchButtonMarkup(card, printing, className = '') {
+    if (printing == null) return '';
+    const saved = !!watchedPrinting(card.id, printing);
+    const finish = printing || 'Default finish';
+    return `<button class="btn small watch-save ${className}" type="button" data-watch-save="${esc(card.id)}" data-printing="${esc(printing)}"
+      aria-pressed="${saved}" aria-label="${esc((saved ? 'Remove ' : 'Save ') + C.cardTitle(card.card_name, card.card_set_id) + ', ' + finish + (saved ? ' from Watchlist' : ' to Watchlist'))}"><span aria-hidden="true">${saved ? '★' : '☆'}</span> ${saved ? 'Saved' : 'Save'} · ${esc(finish)}</button>`;
+  }
 
-    Promise.resolve(S.historyWrite).then(() => OQ_HISTORY.scan(available, (row, points) => ({
-      ...row, quote: points.at(-1), status: OQ_MARKET.watchTargets(row, points.at(-1), today)
-    }), () => {})).then(result => {
-      const quotes = new Map(result.rows.map(row => [row.key, row]));
-      run.entries = entries.map(row => quotes.get(row.key) || row);
-      run.partial = result.unavailable > 0 || result.storageUnavailable;
-    }).catch(() => { run.partial = true; }).finally(() => {
-      run.loading = false;
-      if (watchRun === run) renderWatchlist();
+  function refreshWatchButtons() {
+    const keys = new Set(watchedCards().map(row => printingKey(row.id, row.printing)));
+    $$('[data-watch-save]').forEach(button => {
+      const saved = keys.has(printingKey(button.dataset.watchSave, button.dataset.printing));
+      const card = S.byKey[button.dataset.watchSave], finish = button.dataset.printing || 'Default finish';
+      button.setAttribute('aria-pressed', String(saved));
+      button.innerHTML = `<span aria-hidden="true">${saved ? '★' : '☆'}</span> ${saved ? 'Saved' : 'Save'} · ${esc(finish)}`;
+      button.setAttribute('aria-label', `${saved ? 'Remove' : 'Save'} ${card ? C.cardTitle(card.card_name, card.card_set_id) : 'card'}, ${finish} ${saved ? 'from' : 'to'} Watchlist`);
     });
   }
 
+  function renderWatchEditor(card, reset = false) {
+    const editor = $('#watch-editor');
+    editor.hidden = catalogPrinting == null;
+    $('#catalog-watch-save').innerHTML = watchButtonMarkup(card, catalogPrinting);
+    const saved = editor.hidden ? null : watchedPrinting(card.id, catalogPrinting, watchEditorKey);
+    const key = editor.hidden ? null : saved?.key ?? printingKey(card.id, catalogPrinting);
+    if (!reset && key === watchEditorKey) return;
+    watchEditorKey = key;
+    if (editor.hidden) return;
+    const legacy = saved && OQ_WATCHLIST.mode(saved) === 'legacy';
+    const form = $('#watch-form');
+    form.elements.mode.value = legacy ? 'legacy' : 'market';
+    form.elements.mode.disabled = !legacy;
+    form.elements.buy.value = OQ_WATCHLIST.inputMoney(OQ_WATCHLIST.target(saved || { targetMode: 'market' }, 'buy'));
+    form.elements.sell.value = OQ_WATCHLIST.inputMoney(OQ_WATCHLIST.target(saved || { targetMode: 'market' }, 'sell'));
+    form.elements.shipping.value = OQ_WATCHLIST.inputMoney(saved?.shipping ?? OQ_MARKET.defaultShipping);
+    $('#watch-editor-title').textContent = saved ? 'Edit optional targets' : 'Save optional targets';
+    $('#watch-printing').textContent = catalogPrinting || 'Default finish';
+    $('#watch-editor-status').textContent = '';
+    $('#watch-remove').hidden = !saved;
+    renderWatchTargetMode(legacy);
+  }
+
+  function renderWatchTargetMode(legacy) {
+    $('#watch-buy-label').textContent = legacy ? 'Legacy buy: lowest listing max ($)' : 'Buy: Market Price max ($)';
+    $('#watch-sell-label').textContent = legacy ? 'Legacy sell: estimated net min ($)' : 'Sell: Market Price min ($)';
+    $('#watch-shipping-field').hidden = !legacy;
+    $('#watch-mode-note').textContent = legacy
+      ? 'Legacy targets are preserved: buy uses the lowest listing before shipping and tax; sell uses Market Price after fees and your shipping cost. Choose Market Price to convert explicitly; enter new amounts.'
+      : 'Optional targets compare this exact finish’s Market Price, before fees. Leave both blank to save the card without targets. Alerts are checked while the app is open.';
+  }
+
+  function refreshWatchlist(force = false) {
+    const rows = watchedCards(), today = Math.floor(Date.now() / 86400000);
+    const signature = JSON.stringify([today, rows, S.fetchedAt, watchEpoch()]);
+    if (!force && watchRun?.signature === signature && watchRun.catalog === S.byKey && watchRun.historyWrite === S.historyWrite) {
+      renderWatchlist();
+      return watchRun.pending;
+    }
+    const entries = rows.map(row => ({ ...row, card: S.byKey[row.id], status: OQ_WATCHLIST.targets(row, null, today) }));
+    const run = { signature, catalog: S.byKey, historyWrite: S.historyWrite, entries };
+    watchRun = run;
+    const available = entries.filter(row => OQ_WATCHLIST.valid(row) && row.card &&
+      [row.card.printing, row.card.alt_printing?.printing].includes(row.printing));
+    run.loading = available.length > 0;
+    updateWatchAlerts(raw => OQ_WATCHLIST.cleanState(raw, rows));
+    renderWatchlist();
+    if (!run.loading) return;
+    const current = () => watchRun === run && run.catalog === S.byKey && run.historyWrite === S.historyWrite &&
+      signature === JSON.stringify([Math.floor(Date.now() / 86400000), watchedCards(), S.fetchedAt, watchEpoch()]);
+    run.pending = Promise.resolve(S.historyWrite).then(() => OQ_HISTORY.scan(available, (row, points) => {
+      const movements = OQ_DASHBOARD.movements(points, today);
+      const quote = movements.future ? points.at(-1) : movements.latest;
+      const analysis = movements.future ? { call: 'Insufficient data', reason: 'Future-dated quote; wait for a valid current quote.' }
+        : OQ_MARKET.analyze(points, today, E.rarityBadge(row.card).text);
+      return { ...row, quote, movements, analysis, status: OQ_WATCHLIST.targets(row, quote, today) };
+    }, () => {})).then(result => {
+      if (!current()) return;
+      const quotes = new Map(result.rows.map(row => [row.key, row]));
+      run.entries = entries.map(row => quotes.get(row.key) || row);
+      run.partial = result.unavailable > 0 || result.storageUnavailable;
+      updateWatchAlerts(raw => OQ_WATCHLIST.observe(raw, watchedCards(), run.entries.map(row => ({
+        key: row.key, signature: OQ_WATCHLIST.signature(row), quote: row.quote,
+        call: row.analysis?.call, unavailable: !row.analysis || row.movements?.future
+      })), today, OQ_MARKET.strategy));
+    }).catch(() => { if (current()) run.partial = true; }).finally(() => {
+      run.loading = false;
+      if (current()) renderWatchlist();
+    });
+    return run.pending;
+  }
+
+  function refreshWatchedPrices() {
+    if (watchRefreshPending) return watchRefreshPending;
+    const button = $('#watch-refresh');
+    button.disabled = true; button.textContent = 'Refreshing…';
+    watchRefreshNotice = 'Checking upstream prices…';
+    $('#watch-status').textContent = watchRefreshNotice;
+    watchRun = null; // Retire any scan started before this upstream check.
+    watchRefreshPending = Promise.resolve().then(async () => {
+      try {
+        const result = await refreshCachedCards();
+        runKeyMigration(); invalidate(); renderSettings();
+        watchRefreshNotice = result?.fromCache || S.catalogFeed?.stale
+          ? 'Refresh unavailable; using saved prices. Try again when connected.'
+          : S.catalogFeed?.partial || S.loadFailures?.length
+            ? 'Some groups could not refresh; their saved prices are still shown.'
+            : 'Upstream prices checked.';
+      } catch (error) {
+        watchRefreshNotice = 'Refresh failed; using available saved prices. ' + (error.message || 'Try again.');
+      }
+      const checking = refreshWatchlist(true); // Waits for the refreshed feed’s new history write.
+      renderActive();
+      await checking;
+    }).finally(() => {
+      watchRefreshPending = null;
+      button.disabled = false; button.textContent = 'Refresh';
+      renderWatchlist();
+    });
+    return watchRefreshPending;
+  }
+
+  function renderWatchAlerts() {
+    let state;
+    try { state = readWatchAlerts(); } catch (_) { state = OQ_WATCHLIST.empty(); watchAlertError = 'Alerts could not be read. Tap Refresh to retry.'; }
+    const unread = state.events.filter(event => !event.read).length;
+    const badge = $('#nav-watch-unread'), description = $('#nav-watch-unread-description');
+    if (badge) { badge.hidden = unread === 0; badge.textContent = unread ? String(unread) : ''; }
+    if (description) description.textContent = unread ? `${unread} unread Watchlist alert${unread === 1 ? '' : 's'}` : '';
+    $('#watch-alert-count').textContent = unread ? ` · ${unread} unread alert${unread === 1 ? '' : 's'}` : '';
+    $('#watch-alert-summary').textContent = `Recent alerts${unread ? ' · ' + unread + ' unread' : ''}`;
+    $('#watch-alerts').innerHTML = state.events.slice(0, 20).map(event => {
+      const row = watchedCards().find(row => row.key === event.key);
+      const label = event.kind === 'call' ? `Signal changed to ${signalLabels[event.detail] || event.detail}` :
+        `${event.kind === 'buy' ? 'Buy' : 'Sell'} target met · ${event.detail === 'legacy' ? 'legacy ' + (event.kind === 'buy' ? 'lowest listing' : 'estimated net') : 'Market Price'}`;
+      return `<article class="watch-alert${event.read ? '' : ' is-unread'}"><div><strong>${esc(label)}</strong><p>${esc(C.cardTitle(row?.name || event.name, row?.number))} · ${esc(event.printing || 'Default finish')}</p>
+        <small>Noticed ${esc(OQ_HISTORY.dateLabel(event.day))} · Quote ${esc(OQ_HISTORY.dateLabel(event.quoteDay))}</small></div>
+        <div class="watch-alert-actions"><button class="btn small" type="button" data-alert-view="${esc(event.id)}">View</button>
+        ${event.read ? '' : `<button class="btn ghost small" type="button" data-alert-read="${esc(event.id)}">Mark read</button>`}<button class="btn ghost small" type="button" data-alert-dismiss="${esc(event.id)}" aria-label="Dismiss ${esc(label)}">Dismiss</button></div></article>`;
+    }).join('') || '<p class="small muted">No recent alerts. The first valid signal starts a baseline; a current target hit can alert once.</p>';
+    $('#watch-alert-status').textContent = watchAlertError;
+  }
+
   function renderWatchlist() {
+    if (!watchRun) return;
     const { entries, loading, partial } = watchRun;
     const hit = row => row.status.buyHit || row.status.sellHit;
     const hits = entries.filter(hit).length;
-    $('#watch-tab-count').textContent = hits ? ` (${hits})` : '';
+    $('#watch-tab-count').textContent = entries.length ? ` (${entries.length})` : '';
+    renderWatchAlerts();
     if (S.tab !== 'watchlist') return;
+    $('#watch-results').setAttribute('aria-busy', String(loading));
     $('#watch-status').textContent = entries.length
-      ? (loading ? 'Checking daily prices…' :
-        `${hits} of ${entries.length} watched printings at target.${partial ? ' Some price history could not load.' : ''}`) +
-        ' Targets are saved in this browser.'
-      : 'Open a card from Card Search and set a buy or sell target to start your Watchlist.';
-    const sales = compSales();
-    const today = todayLocal();
-    $('#watch-results').innerHTML = entries.slice().sort((a, b) => Number(hit(b)) - Number(hit(a)))
-      .map(row => {
-        const { card, quote, status } = row;
-    const { count, median } = OQ_MARKET.summarizeComps(
-          sales.filter(sale => sale.key === row.key && sale.condition === 'NM'), today);
-        const quoteLabel = quote
-          ? OQ_HISTORY.dateLabel(quote[0]) + (status.fresh ? '' : ' · Stale quote')
-          : loading ? 'Checking prices…' : 'Daily quote unavailable';
-        const targetLabel = reached => status.fresh ? (reached ? 'Target met' : 'Waiting') : 'Awaiting fresh quote';
-        return `<article class="scanner-card watch-card">
-          <h2>${esc(card?.card_name || row.name)}</h2>
-          <div class="small muted">${esc([row.number, card?.set_name || row.set, row.printing || 'Default printing'].filter(Boolean).join(' · '))}</div>
-          <p class="small muted">${esc(quoteLabel)}</p>
-          <p class="small">Market ${watchMoney(quote?.[1])} · Lowest listing ${watchMoney(quote?.[2])}</p>
-          ${row.buy != null ? `<p class="small">Buy at ${watchMoney(row.buy)} or less · <span ${status.buyHit ? 'data-hit' : ''}>${
-            status.fresh && !(quote?.[2] > 0) ? 'Listing unavailable' : targetLabel(status.buyHit)}</span></p>` : ''}
-          ${row.sell != null ? `<p class="small">Sell for ${watchMoney(row.sell)} net · <span ${status.sellHit ? 'data-hit' : ''}>${targetLabel(status.sellHit)}</span>
-            <br><span class="muted">Estimated net ${watchMoney(status.net)} · ${watchMoney(row.shipping)} shipping cost</span></p>` : ''}
-          <p class="small muted">eBay Near Mint · ${count ? watchMoney(median) + ' median · ' + count + ' logged' : 'No logged sales'} in 90 days</p>
-          <div>${card && [card.printing, card.alt_printing?.printing].includes(row.printing)
-            ? `<button class="btn small" type="button" data-watch-edit="${esc(row.key)}">View / edit targets</button>`
-            : `<button class="btn small" type="button" data-watch-remove="${esc(row.key)}">Remove unavailable printing</button>`}</div>
-        </article>`;
-      }).join('');
+      ? (loading ? `Checking ${entries.length} saved printing${entries.length === 1 ? '' : 's'}…` :
+        `${entries.length} saved · ${hits} at target${partial ? ' · Some history could not load; available quotes are shown.' : ''}`)
+      : 'Save any exact card and finish from Search or a set. Price targets are optional.';
+    if (watchRefreshNotice) $('#watch-status').textContent += ' ' + watchRefreshNotice;
+    $('#watch-results').innerHTML = entries.slice().sort((a, b) => Number(hit(b)) - Number(hit(a))).map(row => {
+      const { card, quote, status, analysis, movements } = row;
+      const available = card && [card.printing, card.alt_printing?.printing].includes(row.printing);
+      const label = !available ? 'Exact printing unavailable in the current catalog' : quote
+        ? OQ_HISTORY.dateLabel(quote[0]) + (movements?.future ? ' · Future quote; alerts paused' : status.fresh ? ' · Fresh' : ' · Stale; alerts paused')
+        : loading ? 'Checking recorded prices…' : 'Recorded quote unavailable; alerts paused';
+      const targetLabel = (side, reached) => !status[side + 'Known'] ? 'Awaiting usable fresh quote' : reached ? 'Target met' : 'Waiting';
+      const legacy = OQ_WATCHLIST.mode(row) === 'legacy';
+      const buy = OQ_WATCHLIST.target(row, 'buy'), sell = OQ_WATCHLIST.target(row, 'sell');
+      const changes = (movements?.periods || [7, 30, 90].map(days => ({ days, change: null, reason: 'Recorded history unavailable.' }))).map(period =>
+        `<div title="${esc(period.reason || 'Exact observed baseline: ' + OQ_HISTORY.dateLabel(period.target))}"><dt>${period.days}d</dt><dd${period.change == null ? '' : ` class="${period.change >= 0 ? 'watch-up' : 'watch-down'}"`}>${period.change == null ? '—' : (period.change > 0 ? '+' : '') + (period.change * 100).toFixed(1) + '%'}</dd></div>`).join('');
+      return `<article class="watch-card"><div class="watch-art">${card ? cardArt(card, 'catalog-art') : '<span>Artwork unavailable</span>'}</div><div class="watch-card-content">
+        <div class="watch-card-heading"><div><h2>${esc(C.cardTitle(card?.card_name || row.name, row.number))}</h2><p class="small muted">${esc([row.number, card?.set_name || row.set, row.printing || 'Default finish'].filter(Boolean).join(' · '))}</p></div>
+        <strong class="market-call" data-call="${esc(analysis?.call || 'Loading')}">${esc(analysis ? signalLabels[analysis.call] || 'Unavailable' : loading && available ? 'Checking' : 'Unavailable')}</strong></div>
+        <div class="watch-price-line"><strong>${watchMoney(quote?.[1])}</strong><span class="small muted">Market Price · ${esc(label)}</span></div>
+        <dl class="watch-changes" aria-label="Exact Market Price changes">${changes}</dl>
+        <p class="small watch-reason">${esc(analysis?.reason || (available ? 'This exact finish needs recorded history for a market signal.' : 'Refresh the catalog or remove this saved printing.'))}</p>
+        <div class="watch-targets"><span class="small muted">${legacy ? 'Legacy targets · lowest listing buy / net sell' : 'Optional Market Price targets'}</span>
+        ${buy == null && sell == null ? '<p class="small">No price targets set</p>' : ''}
+        ${buy == null ? '' : `<p class="small">Buy ≤ ${watchMoney(buy)} · <span${status.buyHit ? ' data-hit' : ''}>${targetLabel('buy', status.buyHit)}</span>${legacy ? ` · Lowest listing ${watchMoney(quote?.[2])}` : ''}</p>`}
+        ${sell == null ? '' : `<p class="small">Sell ${legacy ? 'net ' : ''}≥ ${watchMoney(sell)} · <span${status.sellHit ? ' data-hit' : ''}>${targetLabel('sell', status.sellHit)}</span>${legacy ? ` · Est. net ${watchMoney(status.net)} after ${watchMoney(row.shipping)} shipping` : ''}</p>`}</div>
+        <div class="watch-card-actions">${available ? `<button class="btn small" type="button" data-watch-edit="${esc(row.key)}">View card / targets</button>` : ''}<button class="btn ghost small" type="button" data-watch-remove="${esc(row.key)}">Remove</button></div>
+      </div></article>`;
+    }).join('') || '<div class="watch-empty"><span aria-hidden="true">☆</span><h2>Keep an eye on your next card</h2><p>Save a card to see its Market Price, exact changes, and current signal here.</p></div>';
   }
 
   function removeWatchTarget(key) {
-    if (!saveUserRecords('watch', watchedCards().filter(row => row.key !== key))) return false;
+    if (!saveUserRecords('watch', watchedCards().filter(row => String(row.key) !== String(key)))) return false;
+    watchRun = null;
+    updateWatchAlerts(raw => OQ_WATCHLIST.cleanState(raw, watchedCards()));
+    refreshWatchButtons();
     refreshWatchlist();
     return true;
   }
 
+  function toggleWatch(button) {
+    const card = S.byKey[button.dataset.watchSave], printing = button.dataset.printing;
+    if (!card || printing == null || ![card.printing, card.alt_printing?.printing].includes(printing)) return;
+    const key = printingKey(card.id, printing), saved = watchedPrinting(card.id, printing);
+    const ok = saved ? removeWatchTarget(saved.key) : saveUserRecords('watch', [...watchedCards(), {
+      key, id: String(card.id), name: card.card_name, number: card.card_set_id, set: card.set_name,
+      printing, targetMode: 'market', marketBuy: null, marketSell: null, buy: null, sell: null, addedAt: Date.now()
+    }]);
+    if (!ok) { $('#collection-storage-status').hidden = false; $('#collection-storage-status').textContent = 'Watchlist change could not be saved. Free browser storage and try again.'; return; }
+    refreshWatchButtons();
+    refreshWatchlist();
+    if ($('#catalog-dialog').open && catalogCardKey === String(card.id)) renderWatchEditor(card, true);
+  }
+
   function wireWatchlist() {
     const status = $('#watch-editor-status');
+    document.addEventListener('click', event => {
+      const button = event.target.closest('[data-watch-save]');
+      if (button) toggleWatch(button);
+    });
+    on('#watch-target-mode', 'change', event => {
+      const legacy = event.target.value === 'legacy';
+      const form = $('#watch-form');
+      // Values from the other basis are never presented as an equivalent target.
+      form.elements.buy.value = ''; form.elements.sell.value = '';
+      renderWatchTargetMode(legacy);
+    });
     on('#watch-form', 'submit', event => {
       event.preventDefault();
       const card = S.byKey[catalogCardKey];
       if (!card || catalogPrinting == null) return;
       const fields = event.currentTarget.elements;
-      const cents = field => field.value === '' ? null : Math.round(field.valueAsNumber * 100);
-      const buy = cents(fields.buy);
-      const sell = cents(fields.sell);
-      if (buy == null && sell == null) {
-        status.textContent = 'Enter a buy target, a sell target, or both.';
-        return;
-      }
-      const key = printingKey(card.id, catalogPrinting);
+      const saved = watchedPrinting(card.id, catalogPrinting, watchEditorKey);
+      const legacy = !!saved && OQ_WATCHLIST.mode(saved) === 'legacy' && fields.mode.value === 'legacy';
+      const key = legacy ? saved.key : printingKey(card.id, catalogPrinting);
+      let buy, sell, shipping;
+      try { buy = OQ_WATCHLIST.parseMoney(fields.buy.value); sell = OQ_WATCHLIST.parseMoney(fields.sell.value);
+        shipping = legacy ? OQ_WATCHLIST.parseMoney(fields.shipping.value) ?? OQ_MARKET.defaultShipping : null; }
+      catch (error) { status.textContent = error.message; return; }
       const row = { key, id: String(card.id), name: card.card_name, number: card.card_set_id,
-        set: card.set_name, printing: catalogPrinting, buy, sell,
-        shipping: cents(fields.shipping) ?? OQ_MARKET.defaultShipping };
-      if (!saveUserRecords('watch', [...watchedCards().filter(saved => saved.key !== key), row])) {
-        status.textContent = 'Could not save the targets. Free up browser storage and try again.';
-        return;
+        set: card.set_name, printing: catalogPrinting, targetMode: legacy ? 'legacy' : 'market',
+        buy: legacy ? buy : null, sell: legacy ? sell : null, shipping,
+        marketBuy: legacy ? null : buy, marketSell: legacy ? null : sell, addedAt: saved?.addedAt ?? Date.now() };
+      if (!legacy && watchedCards().some(other => other.key === key && String(other.key) !== String(saved?.key))) {
+        status.textContent = 'This finish already has a saved watch. Open that watch or remove the duplicate before converting.'; return;
       }
-      renderWatchEditor(card, true);
-      refreshWatchlist();
-      status.textContent = 'Targets saved.';
+      if (!saveUserRecords('watch', [...watchedCards().filter(other =>
+        String(other.key) !== String(saved?.key ?? key)), row])) {
+        status.textContent = 'Could not save the Watchlist change. Free up browser storage and try again.'; return;
+      }
+      watchEditorKey = row.key;
+      updateWatchAlerts(raw => OQ_WATCHLIST.cleanState(raw, watchedCards()));
+      renderWatchEditor(card, true); refreshWatchButtons(); refreshWatchlist();
+      status.textContent = 'Saved to Watchlist.';
     });
     on('#watch-remove', 'click', () => {
-      if (!removeWatchTarget(watchEditorKey)) {
-        status.textContent = 'Could not remove the targets. Try again.';
-        return;
-      }
-      renderWatchEditor(S.byKey[catalogCardKey], true);
-      $('#watch-editor-title').focus();
-      status.textContent = 'Removed from Watchlist.';
+      if (!removeWatchTarget(watchEditorKey)) { status.textContent = 'Could not remove this watch. Try again.'; return; }
+      renderWatchEditor(S.byKey[catalogCardKey], true); $('#watch-editor-title').focus(); status.textContent = 'Removed from Watchlist.';
     });
     on('#watch-search', 'click', openCatalogSearch);
+    on('#watch-refresh', 'click', refreshWatchedPrices);
     on('#watch-results', 'click', event => {
       const button = event.target.closest('[data-watch-edit], [data-watch-remove]');
       if (!button) return;
       if (button.dataset.watchRemove) {
-        if (!removeWatchTarget(button.dataset.watchRemove)) $('#watch-status').textContent = 'Could not remove the targets. Try again.';
+        if (!removeWatchTarget(button.dataset.watchRemove)) $('#watch-status').textContent = 'Could not remove this watch. Try again.';
         else $('#watch-search').focus();
         return;
       }
-      const row = watchedCards().find(row => row.key === button.dataset.watchEdit);
-      if (!row) return;
-      openCatalogCard(row.id, row.printing);
-      showCardSection('watch');
-      $('#watch-editor-title').focus();
+      const row = watchedCards().find(row => String(row.key) === button.dataset.watchEdit);
+      if (row) { openCatalogCard(row.id, row.printing); watchEditorKey = row.key; renderWatchEditor(S.byKey[row.id], true); showCardSection('watch'); $('#watch-editor-title').focus(); }
+    });
+    on('#watch-alerts', 'click', event => {
+      const button = event.target.closest('[data-alert-view], [data-alert-read], [data-alert-dismiss]');
+      if (!button) return;
+      const id = button.dataset.alertView || button.dataset.alertRead || button.dataset.alertDismiss;
+      let selected;
+      const ok = updateWatchAlerts(raw => {
+        const next = OQ_WATCHLIST.cleanState(raw, watchedCards());
+        selected = next.events.find(row => row.id === id);
+        next.events = next.events.filter(row => !button.dataset.alertDismiss || row.id !== id).map(row => row.id === id ? { ...row, read: true } : row);
+        return next;
+      });
+      renderWatchAlerts();
+      if (ok && button.dataset.alertView && selected) {
+        const row = watchedCards().find(row => row.key === selected.key);
+        if (row && S.byKey[row.id]) openCatalogCard(row.id, row.printing);
+      }
+    });
+    on('#watch-alert-read-all', 'click', () => {
+      updateWatchAlerts(raw => { const next = OQ_WATCHLIST.cleanState(raw, watchedCards()); next.events = next.events.map(row => ({ ...row, read: true })); return next; });
+      renderWatchAlerts();
     });
   }
 
@@ -3792,20 +3968,21 @@
 
   function browseCardTile(row, textOnly=false, showSource=false, copies=null) {
     const {card}=row;
-    return `<button class="catalog-tile" type="button" data-key="${esc(E.cardKey(card))}">
+    return `<article class="catalog-watch-tile"><button class="catalog-tile" type="button" data-key="${esc(E.cardKey(card))}">
       <span class="catalog-frame">${cardArt(card,'catalog-art')}</span><span class="catalog-tile-body">
       <span class="catalog-tile-number">${esc(NAV.printedNumber(card) || (card.rarity==='DON' ? 'DON!!':'No printed number'))}</span><strong>${esc(row.title)}</strong>
       ${showSource ? `<span class="browse-source">${esc(row.sourceCode || card.originSet || card.set_id)}</span>`:''}
       ${textOnly ? '<span class="browse-text-match">Rules / attribute match</span>':''}
       ${copies == null ? '' : `<span class="browse-owned${copies ? ' is-owned' : ''}">${copies ? `Owned · ${copies} ${copies === 1 ? 'copy' : 'copies'}` : 'Missing'}</span>`}
-      <span class="catalog-tile-price">${card.market_price>0 ? E.money(card.market_price):'Unpriced'}</span></span></button>`;
+      <span class="catalog-tile-price">${card.market_price>0 ? E.money(card.market_price):'Unpriced'}</span></span></button>
+      <div class="catalog-watch-actions">${[...new Set([card.printing, card.alt_printing?.printing].filter(finish => finish != null))].map(finish => watchButtonMarkup(card, finish)).join('')}</div></article>`;
   }
 
   function renderBrowseGrid(prefix, matches, limit, append=false, copies=null) {
     $('#'+prefix+'-count').textContent=matches.length ? `${Math.min(limit,matches.length).toLocaleString()} of ${matches.length.toLocaleString()} listings`:'No matching listings';
     const grid=$('#'+prefix+'-grid'), start=append ? grid.children.length:0;
     const markup=matches.slice(start,limit).map(item=>browseCardTile(item.row,item.textOnly,prefix==='catalog',copies ? copies.get(String(item.row.card.id)) || 0 : null)).join('');
-    if (append) { grid.insertAdjacentHTML('beforeend',markup); grid.children[start]?.focus(); }
+    if (append) { grid.insertAdjacentHTML('beforeend',markup); grid.children[start]?.querySelector('button[data-key]')?.focus(); }
     else grid.innerHTML=markup || '<p class="catalog-empty">No matches. Try another name, number, or filter.</p>';
     $('#'+prefix+'-more').hidden=matches.length<=limit;
   }
@@ -5161,11 +5338,13 @@
       if (!wired) {
         wire();
         window.addEventListener('storage', event => {
+          if (event.key === watchAlertKey) { renderWatchAlerts(); return; }
           if (event.key !== KEY.collection) return;
           applyCollection(collectionState());
           if (collectionStorageReady) backup.change();
           if (['collection', 'signals', 'watchlist', 'library', 'set', 'catalog'].includes(S.tab)) renderActive();
-          if ($('#catalog-dialog').open) renderCatalogOwnership();
+          if ($('#catalog-dialog').open) { renderCatalogOwnership(); renderWatchEditor(S.byKey[catalogCardKey], true); }
+          refreshWatchButtons();
         });
         wired = true;
         document.addEventListener('visibilitychange', () => { if (!document.hidden && collectionStorageReady) backup.refresh(); });
