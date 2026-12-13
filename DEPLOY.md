@@ -51,7 +51,8 @@ header, and their docs say plainly it is meant for back-end use. So there are
 now two things to deploy: the site, and a small Cloudflare Worker that fetches
 on the site's behalf.
 
-The Worker proxies public data and has no key. Custom Worker URLs are saved
+The Worker proxies public catalogue data. Its optional last-sold adapter uses
+a server-side provider secret, described below. Custom Worker URLs are saved
 in browser storage. The app stores collection backups in a file you choose.
 
 ## 1. The Worker
@@ -62,7 +63,8 @@ You can configure the Worker in Cloudflare's **web editor**.
    enough — see "Why the Worker is dumb" below).
 2. **Workers & Pages → Create → Start with Hello World → Deploy**, then **Edit
    code**.
-3. Delete what is there, paste all of `worker/worker.js`, **Deploy**.
+3. In the code editor, add both `worker/worker.js` as `worker.js` and
+   `worker/last-sold.js` as `last-sold.js`. Keep the import in `worker.js`, then **Deploy**.
 4. Copy the URL it gives you, like
    `https://optcg-quant-data.<you>.workers.dev`.
 5. In the app: **Settings → Data source**, paste it, **Save and reload data**.
@@ -74,14 +76,74 @@ If you ever do install Node, `cd worker && wrangler deploy` uses the included
 
 ### Locking it down (optional)
 
-`ALLOWED_ORIGINS` in `worker.js` defaults to `['*']`. There is no key to steal
-and no write path, so the only real exposure is somebody else spending your
-100,000 requests/day. To close it, replace `'*'` with your Pages origin, e.g.
-`['https://yourname.github.io']`.
+`ALLOWED_ORIGINS` in `worker.js` defaults to `['*']`. To restrict browser access,
+replace `'*'` with your Pages origin, e.g. `['https://yourname.github.io']`.
+CORS is a browser restriction, not authentication: anyone who knows the public
+Worker URL can make direct requests and consume the provider allowance.
+
+### Optional TCGplayer last sold (4.7.0)
+
+The core app and Market Price feed work without a provider account. Last sold
+is configuration pending until these steps are complete:
+
+1. Create a free account at [CompSniper](https://compsniper.com/tcgplayer-api)
+   and obtain its API key. Its documented free tier currently includes 100
+   requests per month. Check the provider dashboard for the current allowance;
+   this app does not select a paid fallback or create a subscription.
+2. Deploy **both** Worker modules above. In Cloudflare, select the existing
+   Worker → **Settings → Variables and Secrets → Add → Secret**. Use the name
+   `COMPSNIPER_API_KEY`, paste the key as its value, save and deploy.
+   For CLI setup, run these commands from `worker/` and paste the key only
+   into Wrangler's secret prompt:
+
+   ```sh
+   npx wrangler deploy
+   npx wrangler secret put COMPSNIPER_API_KEY
+   ```
+
+   Never paste the key into the app, source, `wrangler.toml`, a URL, a backup,
+   an issue, or a committed environment file. The browser has no key field.
+3. Open `<Worker URL>/sales/status`: `configured` confirms a secret exists;
+   it does **not** validate its credentials or prove live data is available.
+   Without a secret, this returns `not_connected` and makes no provider call.
+   An older Worker returns 404, which the app identifies as needing an update.
+4. In the app, open one exact product, select its finish and raw condition,
+   and verify the returned price and sale time against TCGplayer before
+   considering the feed activated. A rejected key, exhausted quota, malformed
+   provider record, missing exact match or network failure remains explicit.
+   Do not call `/sales` for every card to test the integration.
+
+`GET /sales/<positive productId>?printing=Foil&condition=NM` accepts only
+`Normal`/`Foil` and `NM`/`LP`/`MP`/`HP`/`DMG`. English is forced. The Worker
+makes at most one request to the fixed CompSniper TCGplayer sold endpoint on
+an uncached lookup (`count=100`, `history=none`) and never proxies a caller URL.
+Successful exact-scope results, including no matching sale, are cached for
+24 hours at the edge; errors are not cached there. Provider requests have a
+10-second timeout and a bounded response size. Provider data beyond the small
+normalized sale reference is never returned to the browser.
+
+The display says **latest recorded sale** because it selects the newest valid
+matching sale from a bounded provider sample, not a guaranteed global latest
+transaction. Product ID, finish, raw condition, English, USD, positive exact
+cents and a nonfuture sale time must agree. Price is **per copy excluding
+shipping**, not the order total or Market Price. The sale date and feed check
+time are separate: an old sale can have a fresh check, while an old check is
+marked stale. Provider URLs are discarded; links use the official HTTPS
+TCGplayer product URL.
+
+The browser separately keeps up to 200 exact-scope references, scoped by
+Worker URL, outside collection backups and price history. Opening a card
+automatically checks only that selected scope when its 24-hour cache expires;
+concurrent requests are deduplicated. Failures have a five-minute device
+cooldown. Lists read only the local cache, with “Not checked” for missing
+references. Storage failures can still display confirmed data for the current
+session, with a save warning. Graded holdings do not reuse raw sale records.
+These references do not affect portfolio values, purchase costs, signals,
+targets, or manually entered slab values.
 
 ### Why the Worker is dumb on purpose
 
-It proxies exactly one upstream file per request and streams the body through
+The catalogue routes proxy exactly one upstream file per request and stream the body through
 without parsing it. That is not laziness — the free plan allows **50
 subrequests and 10 ms of CPU** per request, and assembling the whole catalogue
 in one call needs 84 fetches and far more CPU than that. As a thin proxy it
@@ -107,12 +169,13 @@ Commit everything in this folder **except** `mockapi/`, plus `icons/`.
 | `collection.js` | Collection model, value maths, key migration. |
 | `source.js` | Fetches and parses TCGCSV through the Worker. **New in v2.** |
 | `price-history.js` | Loads price charts and saves dated snapshots. |
+| `last-sold.js` | Exact raw sale validation and the separate bounded browser cache. |
 | `market-analysis.js` | Evaluates card price signals and estimates sale proceeds. |
 | `MARKET-BACKTEST.md` | Summarizes the card signal backtest and assumptions. |
 | `price-history/` | Generated historical prices for singles and sealed products. |
 | `app.js` | State, rendering, local persistence. |
 | `backup.js` | Versioned JSON backup, automatic file updates, and restore validation. |
-| `worker/worker.js` | Not served, but you paste it into Cloudflare. Keep it versioned next to the code it feeds. |
+| `worker/worker.js`, `worker/last-sold.js` | Deploy together to Cloudflare, not to Pages. Keep the secret in Worker settings. |
 
 ### PWA (4 files + icons)
 

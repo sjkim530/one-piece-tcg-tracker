@@ -6,8 +6,9 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '4.6.0';
+  const APP_VERSION = '4.7.0';
   const NAV = OQ_NAV;
+  const lastSold = OQ_LAST_SOLD.create({ base: () => SRC.base() });
 
   const $  = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
@@ -2018,6 +2019,7 @@
           <span class="market-meta">${esc(variant)}</span><span class="market-source">${esc(row.source)}</span>
           <span class="market-call" data-call="${esc(row.analysisPending ? 'Loading' : analysis.call)}">${esc(row.analysisPending ? 'Checking' : signalLabels[analysis.call] || 'No clear signal')}</span></span>
         <span class="market-prices"><span class="market-price"><span>Recorded Market Price</span><strong>${latest ? E.money(latest[1] / 100, 2) : 'Unavailable'}</strong><small>${esc(quoteDate)}</small></span>
+          ${lastSoldReference(card, row.printing)}
           <span class="market-change" data-direction="${change == null || change === 0 ? 'flat' : change > 0 ? 'up' : 'down'}"><span>${state.period}-day price change</span><strong>${change == null ? '—' : signed(change)}</strong>
             <small>${change == null ? esc(changeNote) : change === 0 ? 'Flat' : 'Exact recorded prices'}</small><small>${esc(dates)}</small></span></span>
         <span class="market-reason">${esc(row.analysisPending ? 'Checking the existing recommendation rules…' : analysis.reason)}</span>
@@ -2084,6 +2086,18 @@
     } else {
       state.innerHTML = '<span class="tag">Worker feed</span>';
       state.title = SRC.base();
+    }
+    const salesStatus = $('#last-sold-feed-status'), source = SRC.base();
+    if (salesStatus) {
+      salesStatus.textContent = 'Checking last-sold feed configuration…';
+      lastSold.status().then(result => {
+        if (SRC.base() !== source) return;
+        salesStatus.textContent = result.status === 'configured'
+          ? 'Last-sold key configured. Live records are verified when a card opens.'
+          : result.status === 'not_connected' ? 'Last-sold feed not connected. Add COMPSNIPER_API_KEY as a Worker secret.'
+          : result.status === 'unsupported_worker' ? 'Last-sold feed unavailable. Update the Worker before adding its secret.'
+          : 'Last-sold feed could not be checked. Cached references remain available.';
+      });
     }
   }
 
@@ -2767,7 +2781,7 @@
     const description = `${signal.label}. ${signal.reason}${interactive ? ' View card details.' : ''}`;
     const attributes = `class="market-call collection-signal${interactive ? ' collection-card-signal' : ''}" data-call="${esc(signal.call)}" data-collection-signal="${esc(item.id)}" title="${esc(signal.reason)}" aria-label="${esc(description)}"`;
     const context = `<span class="collection-price-context" data-collection-context="${esc(item.id)}">${marketContextMarkup(signal.analysis)}</span>`;
-    return (interactive ? `<button type="button" ${attributes} data-key="${esc(item.key)}" data-printing="${esc(holdingPrinting(item))}">${esc(signal.label)}</button>`
+    return (interactive ? `<button type="button" ${attributes} data-key="${esc(item.key)}" data-printing="${esc(holdingPrinting(item))}" data-sale-condition="${esc(item.cond || 'NM')}">${esc(signal.label)}</button>`
       : `<span ${attributes} role="img">${esc(signal.label)}</span>`) + context;
   }
 
@@ -2859,7 +2873,7 @@
       const finishLabel = printing == null && card?.alt_printing
         ? 'Confirm finish in Edit' : printing || (card ? 'Finish unavailable' : 'Catalog match needed');
       return `<article class="binder-card">
-        ${card ? `<button class="binder-art" type="button" data-key="${esc(it.key)}" data-printing="${esc(printing)}" aria-label="View ${esc(title)}">${cardArt(card)}</button>`
+        ${card ? `<button class="binder-art" type="button" data-key="${esc(it.key)}" data-printing="${esc(printing)}" data-sale-condition="${esc(it.cond || 'NM')}" aria-label="View ${esc(title)}">${cardArt(card)}</button>`
           : '<div class="binder-art noart"><span>Artwork unavailable</span></div>'}
         <div class="binder-card-info"><span class="binder-number">${esc(number)}</span><strong>${esc(title)}</strong>
           <span class="small muted">${esc(finishLabel)} · ${esc(state || 'Raw')}</span>
@@ -2867,6 +2881,7 @@
           <div class="binder-values"><b>${(each == null ? 'Unpriced' : E.money(each * qty, 2)) + (qty > 1 ? ' <small>total</small>' : '')}</b>
           ${qty > 1 ? `<span class="small muted">${each == null ? 'Unpriced' : E.money(each, 2)} each</span>` : ''}</div>
           <span class="holding-value-source">${C.amount(it.value) != null ? 'Manual value' : C.isGraded(it) ? 'Enter a graded value in Edit' : each == null ? 'Market reference unavailable' : 'Raw market reference'}</span>
+          ${lastSoldReference(card, printing, it.cond || 'NM', C.isGraded(it))}
           ${collectionSignalBadge(it)}
         </div>
       </article>`;
@@ -2880,8 +2895,9 @@
       return `<tr data-id="${esc(it.id)}">
         <td><div class="cardcell">
           ${card?.card_image ? `<img src="${esc(card.card_image)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : ''}
-          <div class="nm">${card ? `<button type="button" class="collection-card-link" data-key="${esc(it.key)}" data-printing="${esc(printing)}">${esc(title)}</button>` : `<b>${esc(title)}</b>`}
+          <div class="nm">${card ? `<button type="button" class="collection-card-link" data-key="${esc(it.key)}" data-printing="${esc(printing)}" data-sale-condition="${esc(it.cond || 'NM')}">${esc(title)}</button>` : `<b>${esc(title)}</b>`}
             <span>${esc(number)}</span>
+            ${lastSoldReference(card, printing, it.cond || 'NM', graded)}
             ${collectionSignalBadge(it, !!card)}</div>
         </div></td>
         <td data-l="Set"><span class="tag">${esc(card ? setShort(card.set_id) : '—')}</span></td>
@@ -3213,6 +3229,8 @@
   let catalogHistoryKey = null;
   let catalogHistoryRequest = 0;
   let catalogPrinting;
+  let catalogSaleCondition = 'NM';
+  let catalogSaleRequest = 0;
   let compsKey;
   let watchEditorKey;
   let watchRun;
@@ -3431,6 +3449,7 @@
         <div class="watch-card-heading"><div><h2>${esc(C.cardTitle(card?.card_name || row.name, row.number))}</h2><p class="small muted">${esc([row.number, card?.set_name || row.set, row.printing || 'Default finish'].filter(Boolean).join(' · '))}</p></div>
         <strong class="market-call" data-call="${esc(analysis?.call || 'Loading')}">${esc(analysis ? signalLabels[analysis.call] || 'Unavailable' : loading && available ? 'Checking' : 'Unavailable')}</strong></div>
         <div class="watch-price-line"><strong>${watchMoney(quote?.[1])}</strong><span class="small muted">Market Price · ${esc(label)}</span></div>
+        ${lastSoldReference(card || { id: row.id }, row.printing)}
         <dl class="watch-changes" aria-label="Exact Market Price changes">${changes}</dl>
         <p class="small watch-reason">${esc(analysis?.reason || (available ? 'This exact finish needs recorded history for a market signal.' : 'Refresh the catalog or remove this saved printing.'))}</p>
         <div class="watch-targets"><span class="small muted">${legacy ? 'Legacy targets · lowest listing buy / net sell' : 'Optional Market Price targets'}</span>
@@ -3975,6 +3994,7 @@
       ${textOnly ? '<span class="browse-text-match">Rules / attribute match</span>':''}
       ${copies == null ? '' : `<span class="browse-owned${copies ? ' is-owned' : ''}">${copies ? `Owned · ${copies} ${copies === 1 ? 'copy' : 'copies'}` : 'Missing'}</span>`}
       <span class="catalog-tile-price">${card.market_price>0 ? E.money(card.market_price):'Unpriced'}</span></span></button>
+      ${lastSoldReference(card, card.printing)}
       <div class="catalog-watch-actions">${[...new Set([card.printing, card.alt_printing?.printing].filter(finish => finish != null))].map(finish => watchButtonMarkup(card, finish)).join('')}</div></article>`;
   }
 
@@ -4097,14 +4117,23 @@
     </div>`;
     $('#catalog-prices').innerHTML = `<dl class="catalog-quotes">
           <div class="catalog-current-price"><dt>Current Market Price</dt><dd id="catalog-detail-market"></dd></div>
-          <div><dt>Lowest listing</dt><dd id="catalog-detail-low"></dd></div>
+          <div class="catalog-last-sold"><dt>Last sold <span class="small muted">· latest recorded</span></dt><dd id="catalog-detail-last-sold"></dd></div>
         </dl>
+        <p id="catalog-last-sold-status" class="small muted" role="status" aria-live="polite"></p>
+        <label class="fld catalog-sale-condition"><span>Raw sale condition</span><select id="catalog-sale-condition">
+          ${Object.entries(OQ_LAST_SOLD.CONDITIONS).map(([code, label]) => `<option value="${code}"${code === catalogSaleCondition ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select></label>
+        <p class="catalog-low-price small muted">Lowest listing <b id="catalog-detail-low"></b></p>
         <p class="small muted catalog-quote-source">${esc(catalogDate())}</p>
         <div class="catalog-quote-actions">
         ${card.buy_url ? `<a href="${esc(card.buy_url)}" target="_blank" rel="noopener noreferrer">View on TCGplayer</a>` : ''}
         ${isPullable(catalogCardKey) ? '<button class="btn" id="catalog-rip" type="button">Rip vs Buy</button>' : ''}
         </div>`;
     renderCatalogQuotes(card);
+    renderCatalogLastSold(card);
+    $('#catalog-sale-condition').addEventListener('change', event => {
+      catalogSaleCondition = event.currentTarget.value;
+      renderCatalogLastSold(card);
+    });
     renderGameplay(card);
     renderCatalogComps(card);
     renderWatchEditor(card);
@@ -4155,6 +4184,62 @@
     $('#catalog-detail-low').textContent = catalogPrice(catalogPrinting == null ? null : alt ? alt.low : card.inventory_price);
   }
 
+  function saleDate(value, time = false) {
+    return new Date(value).toLocaleString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric',
+      ...(time ? { hour: 'numeric', minute: '2-digit' } : {}) }) + (time ? ' UTC' : '');
+  }
+
+  function saleStateText(result) {
+    return { not_checked: 'Not checked · Open card', not_connected: 'Feed not connected', unsupported_worker: 'Worker update needed',
+      rate_limited: 'Feed request limit reached', no_product: 'Product unavailable', unsupported: 'Exact finish unavailable',
+      unavailable: 'Feed unavailable', loading: 'Checking…', no_sale: 'No matching recorded sale' }[result.status] || 'Feed unavailable';
+  }
+
+  function lastSoldReference(card, printing, condition = 'NM', graded = false) {
+    if (graded) return '<span class="last-sold-reference">Last sold · Graded feed unavailable</span>';
+    const id = OQ_LAST_SOLD.identity(card?.id, printing, condition), result = lastSold.peek(id);
+    const text = result.sale ? E.money(result.sale.priceCents / 100, 2) + ` · ${condition} · ${printing} · Sold ${saleDate(result.sale.soldAt)}` + (result.stale ? ' · Stale check' : '')
+      : saleStateText(result) + (result.stale ? ' · Stale check' : '');
+    return `<span class="last-sold-reference"${id ? ` data-last-sold="${esc(JSON.stringify([id.productId, id.printing, id.condition]))}"` : ''}
+      title="${esc('TCGplayer via CompSniper · Latest recorded sale, per copy excluding shipping' + (result.checkedAt ? ' · Checked ' + saleDate(result.checkedAt, true) : ''))}">Last sold · ${esc(text)}</span>`;
+  }
+
+  function refreshLastSoldReferences() {
+    $$('[data-last-sold]').forEach(node => {
+      try {
+        const [productId, printing, condition] = JSON.parse(node.dataset.lastSold);
+        const wrapper = document.createElement('span');
+        wrapper.innerHTML = lastSoldReference({ id: productId }, printing, condition);
+        const reference = wrapper.firstElementChild;
+        node.textContent = reference.textContent; node.title = reference.title;
+      } catch (_) { /* An obsolete list node cannot affect the selected card. */ }
+    });
+  }
+
+  function renderCatalogLastSold(card) {
+    const id = OQ_LAST_SOLD.identity(card.id, catalogPrinting, catalogSaleCondition);
+    const request = ++catalogSaleRequest, key = catalogCardKey, printing = catalogPrinting, condition = catalogSaleCondition;
+    const current = () => request === catalogSaleRequest && key === catalogCardKey && printing === catalogPrinting && condition === catalogSaleCondition;
+    const render = result => {
+      if (!current()) return;
+      const price = $('#catalog-detail-last-sold'), status = $('#catalog-last-sold-status');
+      price.textContent = result.sale ? E.money(result.sale.priceCents / 100, 2) : saleStateText(result);
+      price.dataset.available = String(!!result.sale);
+      const identity = `${OQ_LAST_SOLD.CONDITIONS[condition]} · ${printing || 'Finish unavailable'} · English`;
+      status.textContent = result.checkedAt
+        ? `${identity}. TCGplayer via CompSniper · Latest recorded sale, per copy excluding shipping. ` +
+          (result.sale ? `Sold ${saleDate(result.sale.soldAt, true)}${Date.now() - Date.parse(result.sale.soldAt) > 30 * 86400000 ? ' · Sale over 30 days old' : ''}. ` : 'No exact match in the provider’s recent records. ') +
+          `Checked ${saleDate(result.checkedAt, true)}${result.stale ? ' · Stale check' : ''}.` +
+          (result.refreshStatus ? ` ${saleStateText({ status: result.refreshStatus })}; showing cached reference.` : '') +
+          (result.persisted === false ? ' This reference could not be saved on this device.' : '')
+        : `${identity}. TCGplayer via CompSniper · ${saleStateText(result)}.` +
+          (result.status === 'not_connected' ? ' Configure the server-side feed in Settings.' : '');
+    };
+    const cached = lastSold.peek(id);
+    render(cached.checkedAt ? cached : { status: id ? 'loading' : 'unsupported' });
+    lastSold.lookup(id).then(result => { render(result); refreshLastSoldReferences(); });
+  }
+
   function renderGameplay(card) {
     const fields = [
       ['Type', card.card_type], ['Color', card.card_color], ['Cost', card.cost], ['Life', card.life],
@@ -4178,10 +4263,11 @@
       </ul>`;
   }
 
-  function openCatalogCard(key, printing) {
+  function openCatalogCard(key, printing, condition = 'NM') {
     if (!S.byKey[key]) return;
     catalogCardKey = key;
     catalogPrinting = printing;
+    catalogSaleCondition = Object.hasOwn(OQ_LAST_SOLD.CONDITIONS, condition) ? condition : 'NM';
     watchEditorKey = null;
     showCardSection('market');
     catalogHistoryKey = null;
@@ -4834,7 +4920,7 @@
       else showPriceHistory(chart,product.id,[product.printing]);
     });
     on('#catalog-close', 'click', () => $('#catalog-dialog').close());
-    on('#catalog-dialog', 'close', () => { catalogHistoryRequest++; catalogHistoryKey = null; });
+    on('#catalog-dialog', 'close', () => { catalogHistoryRequest++; catalogHistoryKey = null; catalogSaleRequest++; });
     on('#sealed-history-close', 'click', () => $('#sealed-history-dialog').close());
     on('#catalog-binder', 'change', () => { clearCatalogFeedback(); renderCatalogOwnership(); });
     on('#catalog-quantity', 'input', () => { clearCatalogFeedback(); renderCatalogOwnership(); });
@@ -5042,7 +5128,7 @@
     });
     on('#binder-gallery', 'click', event => {
       const button = event.target.closest('[data-key]');
-      if (button) openCatalogCard(button.dataset.key, button.dataset.printing);
+      if (button) openCatalogCard(button.dataset.key, button.dataset.printing, button.dataset.saleCondition);
     });
     on('#tabs', 'keydown', event => {
       const index = tabs.indexOf(event.target);
@@ -5119,7 +5205,7 @@
     });
     on('#col-tbl', 'click', e => {
       const button = e.target.closest('button[data-key]');
-      if (button) openCatalogCard(button.dataset.key, button.dataset.printing);
+      if (button) openCatalogCard(button.dataset.key, button.dataset.printing, button.dataset.saleCondition);
     });
     on('#col-new', 'click', () => {
       const name = prompt('Name this binder', 'New binder');

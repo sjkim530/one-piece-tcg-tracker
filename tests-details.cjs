@@ -14,7 +14,7 @@ function harness() {
   const $ = selector => {
     if (selector === '#catalog-rip') return null;
     if (!nodes.has(selector)) nodes.set(selector, { value: '', textContent: '', innerHTML: '', dataset: {}, hidden: false,
-      scrollTop: 0, open: false, showModal() { this.open = true; }, close() { this.open = false; }, querySelector: field });
+      scrollTop: 0, open: false, addEventListener() {}, showModal() { this.open = true; }, close() { this.open = false; }, querySelector: field });
     return nodes.get(selector);
   };
   const card = { id: '1', card_name: 'Example (Alternate Art)', card_set_id: 'OP01-001', set_id: 'OP-01',
@@ -22,6 +22,8 @@ function harness() {
     alt_printing: { printing: 'Foil', market: 12, low: 10 }, card_image: 'https://example.com/card.jpg' };
   const S = { byKey: { '1': card, '2': { ...card, id: '2', card_name: 'Another card', market_price: 19 } }, cards: [card], cols: [], fetchedAt: 1 };
   const context = vm.createContext({ $, $$: () => [], S, NAV, console, Promise, Date,
+    OQ_LAST_SOLD: require('./last-sold'), lastSold: { peek: () => ({ status: 'not_checked' }), lookup: async () => ({ status: 'not_connected' }) },
+    catalogSaleCondition: 'NM', catalogSaleRequest: 0,
     catalogCardKey: '1', catalogPrinting: 'Normal', catalogHistoryKey: null, catalogHistoryRequest: 0, watchEditorKey: null,
     E: { rarityBadge: card => card.rarity === 'DON' ? { text: 'DON', label: 'DON!!' } : { text: 'SR', label: 'Alternate Art' },
       classify: card => ({ variantLabel: card.rarity === 'DON' ? 'DON!!' : 'Alternate Art' }),

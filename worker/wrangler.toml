@@ -1,0 +1,26 @@
+# Cloudflare Worker config for the TCGCSV proxy.
+#
+# Deploy:
+#   npm install -g wrangler     (one time)
+#   wrangler login              (opens a browser, one time)
+#   wrangler deploy             (from inside this folder)
+#
+# Wrangler prints the deployed URL, something like
+#   https://optcg-quant-data.<your-subdomain>.workers.dev
+# Paste that into the app: Settings -> Data source.
+#
+# No KV or D1. Optional last-sold records require a server-side secret:
+#   wrangler secret put COMPSNIPER_API_KEY
+# Never store that value here or in browser source. See ../DEPLOY.md.
+
+name = "optcg-quant-data"
+main = "worker.js"
+compatibility_date = "2026-07-01"
+
+# Free plan is enough on purpose: this Worker makes 1 subrequest per call and
+# streams catalogue files. Optional sales responses are bounded and normalized.
+# Free allows 100,000 requests a day; a full catalogue load is ~85.
+workers_dev = true
+
+[observability]
+enabled = true

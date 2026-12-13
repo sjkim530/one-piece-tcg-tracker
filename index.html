@@ -41,7 +41,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="icons/jolly-roger-apple-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/jolly-roger-192.png">
 
-<link rel="stylesheet" href="styles.css?v=4.6.0">
+<link rel="stylesheet" href="styles.css?v=4.7.0">
 </head>
 <body class="v4-shell" data-page="library">
 
@@ -695,6 +695,12 @@
             <button class="btn ghost" id="data-test">Test connection</button>
           </div>
           <div class="small" id="data-msg" style="margin-top:10px"></div>
+          <div class="last-sold-setup small">
+            <strong>TCGplayer last sold</strong>
+            <p id="last-sold-feed-status" role="status">Last-sold feed configuration has not been checked.</p>
+            <p>Create a free <a href="https://compsniper.com/tcgplayer-api" target="_blank" rel="noopener noreferrer">CompSniper account</a>. In Cloudflare, open this Worker → Settings → Variables and Secrets → Add → Secret, name it <code>COMPSNIPER_API_KEY</code>, paste the key and deploy. Keep the key on the server.</p>
+            <p>Opening a card checks its exact finish and raw condition. References are cached for 24 hours; browsing lists makes no sales requests. The provider’s free allowance is limited.</p>
+          </div>
         </div>
       </div>
 
@@ -785,6 +791,7 @@ if ('serviceWorker' in navigator) {
 <script src="collection.js?v=3.7.5"></script>
 <script src="source.js?v=4.1.0"></script>
 <script src="price-history.js?v=4.3.0"></script>
+<script src="last-sold.js?v=4.7.0"></script>
 <script src="market-analysis.js?v=3.16.0"></script>
 <script src="watchlist.js?v=4.6.0"></script>
 <script src="market-dashboard.js?v=4.4.0"></script>
@@ -794,6 +801,6 @@ if ('serviceWorker' in navigator) {
 <script src="backup.js?v=4.6.0"></script>
 <script src="navigation.js?v=4.1.0"></script>
 <script src="collection-progress.js?v=4.5.0"></script>
-<script src="app.js?v=4.6.0"></script>
+<script src="app.js?v=4.7.0"></script>
 </body>
 </html>

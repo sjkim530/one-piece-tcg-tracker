@@ -200,7 +200,7 @@ function appHarness(watches = [modern()]) {
     document: { addEventListener() {} }, openCatalogSearch() {},
     OQ_MARKET: M, OQ_DASHBOARD: DASH, E: { money: n => '$' + n.toFixed(2), rarityBadge: () => ({ text: 'SR' }) },
     C: { cardTitle: name => name || '' }, signalLabels: { 'Buy Now': 'Buy', 'Sell Now': 'Sell', Hold: 'Hold' },
-    esc: value => String(value ?? ''), cardArt: () => '<img>',
+    esc: value => String(value ?? ''), cardArt: () => '<img>', lastSoldReference: () => '',
     userRecords: (snapshot, name) => snapshot[name] || [], collectionState: () => copy(disk),
     localStorage: { getItem: key => storage.get(key) || null },
     save(key, next) { if (fails) return false; writes++; storage.set(key, JSON.stringify(next)); return true; },

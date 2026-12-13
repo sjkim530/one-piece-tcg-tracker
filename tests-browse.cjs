@@ -62,7 +62,7 @@ test('unnumbered DON products sort after numbered cards without displaying inter
   assert.deepEqual(NAV.browseRows(rows,{sort:'number'}).map(x=>x.row.card.id),['3','2','456059']);
   assert.equal(NAV.printedNumber(rows[0].card),'');assert.equal(NAV.printedNumber(rows[1].card),'OP01-003');
   const app=fs.readFileSync(require.resolve('./app.js'),'utf8');
-  const context=vm.createContext({NAV,E:{cardKey:c=>c.id,money:v=>'$'+v},esc:String,cardArt:()=>''});
+  const context=vm.createContext({NAV,E:{cardKey:c=>c.id,money:v=>'$'+v},esc:String,cardArt:()=>'',lastSoldReference:()=>''});
   vm.runInContext(app.slice(app.indexOf('  function browseCardTile('),app.indexOf('  function renderBrowseGrid('))+';this.tile=browseCardTile;',context);
   const don=context.tile({...rows[0],title:'DON!! Card'},false,true);
   assert.match(don,/>DON!!<\/span>/);assert.doesNotMatch(don,/>456059<\/span>/);

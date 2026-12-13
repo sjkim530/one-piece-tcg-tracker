@@ -1,0 +1,141 @@
+<meta charset="utf-8">
+<title>OPTCG Quant — worker routing tests</title>
+<link rel="stylesheet" href="../styles.css">
+<style>
+  body { padding: 24px; max-width: 900px; margin: 0 auto; }
+  .t { padding: 5px 0; font-size: 13px; border-bottom: 1px solid var(--line); }
+  .ok::before { content: '✓ '; color: var(--up); }
+  .no::before { content: '✗ '; color: var(--down); }
+  .no { color: var(--down); }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em;
+       margin: 26px 0 8px; color: var(--muted); }
+</style>
+
+<h1 style="font-size:20px;margin:0 0 4px">Worker routing tests</h1>
+<p class="small muted" style="margin:0 0 18px">
+  The pure logic out of <code>worker.js</code>, run in the browser. No network,
+  no Cloudflare. These guard the path allowlist — get that wrong and the Worker
+  becomes an open proxy anyone can point at any host, on your quota.
+</p>
+<div id="sum"></div>
+<div id="out"></div>
+
+<script>
+/* ---- copies of the pure functions from worker.js -------------------------
+   Kept in sync by hand. They are small and change rarely; the alternative is
+   a build step, and there is no node on this machine. If you edit either
+   function in worker.js, edit it here and re-run. */
+
+const CATEGORY = 68;
+const UPSTREAM = 'https://tcgcsv.com';
+
+function upstreamFor(pathname) {
+  const p = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  if (p === '/updated') return UPSTREAM + '/last-updated.txt';
+  if (p === '/groups')  return `${UPSTREAM}/tcgplayer/${CATEGORY}/groups`;
+  const m = p.match(/^\/g\/(\d{1,10})$/);
+  if (m) return `${UPSTREAM}/tcgplayer/${CATEGORY}/${m[1]}/ProductsAndPrices.csv`;
+  return null;
+}
+
+function corsHeaders(origin, allowed) {
+  const ok = allowed.includes('*') ? '*' : allowed.includes(origin) ? origin : null;
+  if (!ok) return null;
+  return { 'Access-Control-Allow-Origin': ok };
+}
+
+function secondsUntilNextBuild(now) {
+  const next = new Date(now);
+  next.setUTCHours(20, 30, 0, 0);
+  if (next <= now) next.setUTCDate(next.getUTCDate() + 1);
+  return Math.max(300, Math.floor((next - now) / 1000));
+}
+
+/* ---- harness ------------------------------------------------------------ */
+let pass = 0, fail = 0;
+const out = document.getElementById('out');
+function suite(name) { out.insertAdjacentHTML('beforeend', `<h2>${name}</h2>`); }
+function t(desc, got, want) {
+  const good = JSON.stringify(got) === JSON.stringify(want);
+  good ? pass++ : fail++;
+  out.insertAdjacentHTML('beforeend',
+    `<div class="t ${good ? 'ok' : 'no'}">${desc}` +
+    (good ? '' : `<br><small>got ${JSON.stringify(got)} · want ${JSON.stringify(want)}</small>`) +
+    `</div>`);
+}
+
+suite('valid routes resolve to the right upstream file');
+t('/updated maps to last-updated.txt',
+  upstreamFor('/updated'), 'https://tcgcsv.com/last-updated.txt');
+t('/groups maps to the category group list',
+  upstreamFor('/groups'), 'https://tcgcsv.com/tcgplayer/68/groups');
+t('/g/24664 maps to OP16 ProductsAndPrices.csv',
+  upstreamFor('/g/24664'), 'https://tcgcsv.com/tcgplayer/68/24664/ProductsAndPrices.csv');
+t('a short group id still works (ST-04 is 3190)',
+  upstreamFor('/g/3190'), 'https://tcgcsv.com/tcgplayer/68/3190/ProductsAndPrices.csv');
+
+suite('a trailing slash is a typo, not an attack');
+// "/updated/" used to 404 identically to a bad path, which reads as a broken
+// Worker rather than a stray character.
+t('/updated/ still resolves',
+  upstreamFor('/updated/'), 'https://tcgcsv.com/last-updated.txt');
+t('/groups/ still resolves',
+  upstreamFor('/groups/'), 'https://tcgcsv.com/tcgplayer/68/groups');
+t('/g/24664/ still resolves',
+  upstreamFor('/g/24664/'), 'https://tcgcsv.com/tcgplayer/68/24664/ProductsAndPrices.csv');
+t('several trailing slashes are still fine', upstreamFor('/updated///'),
+  'https://tcgcsv.com/last-updated.txt');
+// Tolerance must not become a hole: the traversal cases below still 404.
+t('a bare slash is still not a route', upstreamFor('/'), null);
+
+suite('the allowlist refuses everything else');
+// Each of these would, if it resolved, let a stranger use the Worker to fetch
+// something it was never meant to touch.
+t('bare root is rejected',                upstreamFor('/'), null);
+t('unknown path is rejected',             upstreamFor('/anything'), null);
+t('an absolute URL is not a group id',    upstreamFor('/g/https://evil.example'), null);
+t('path traversal out of the category',   upstreamFor('/g/../../../etc/passwd'), null);
+t('encoded traversal is not decoded here',upstreamFor('/g/%2e%2e%2f'), null);
+t('non-numeric group id is rejected',     upstreamFor('/g/abc'), null);
+t('group id with a suffix is rejected',   upstreamFor('/g/24664/extra'), null);
+t('negative group id is rejected',        upstreamFor('/g/-1'), null);
+t('empty group id is rejected',           upstreamFor('/g/'), null);
+t('absurdly long id is rejected',         upstreamFor('/g/' + '9'.repeat(40)), null);
+t('case must match exactly',              upstreamFor('/Groups'), null);
+// Trailing slashes are deliberately tolerated now — see the suite above. That
+// leniency must not extend to a path that is otherwise wrong.
+t('a trailing slash cannot rescue a bad path', upstreamFor('/nope/'), null);
+t('a trailing slash cannot rescue traversal',  upstreamFor('/g/../etc/'), null);
+
+suite('CORS gate');
+t('wildcard allows any origin',
+  corsHeaders('https://whatever.example', ['*']),
+  { 'Access-Control-Allow-Origin': '*' });
+t('a locked-down list echoes an allowed origin',
+  corsHeaders('https://me.github.io', ['https://me.github.io']),
+  { 'Access-Control-Allow-Origin': 'https://me.github.io' });
+t('a locked-down list refuses a stranger',
+  corsHeaders('https://evil.example', ['https://me.github.io']), null);
+
+suite('cache lifetime tracks the daily 20:00 UTC build');
+// Before today's build: expire this evening, not tomorrow.
+t('09:00 UTC waits until 20:30 today',
+  secondsUntilNextBuild(new Date(Date.UTC(2026, 6, 29, 9, 0, 0))),
+  ((20 - 9) * 60 + 30) * 60);
+// After it: roll to tomorrow rather than expiring instantly.
+t('22:00 UTC rolls to 20:30 tomorrow',
+  secondsUntilNextBuild(new Date(Date.UTC(2026, 6, 29, 22, 0, 0))),
+  ((22 * 60 + 30) * 60));
+// The floor stops a request landing on the boundary from writing a cache entry
+// that expires immediately and sends every later open back upstream.
+t('20:30 exactly still gets a full day, never zero',
+  secondsUntilNextBuild(new Date(Date.UTC(2026, 6, 29, 20, 30, 0))), 86400);
+t('never returns less than the 300s floor',
+  secondsUntilNextBuild(new Date(Date.UTC(2026, 6, 29, 20, 29, 59))) >= 300, true);
+
+document.getElementById('sum').innerHTML =
+  `<div class="verdict ${fail ? 'BUY' : 'RIP'}" style="margin-bottom:8px">
+     <div class="big">${fail ? fail + ' failing' : 'All ' + pass + ' tests passing'}</div>
+     <div class="sub">pure logic from worker.js · no network</div>
+   </div>`;
+</script>

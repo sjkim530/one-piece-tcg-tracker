@@ -1713,11 +1713,23 @@ select:hover:enabled { border-color: var(--sea); }
 #catalog-dialog .card-reprints { color:var(--ink-3); font-size:13px; margin-top:6px; }
 #catalog-dialog .card-reprints summary { min-height:44px; display:flex; align-items:center; cursor:pointer; color:var(--sea); }
 #catalog-dialog .card-reprints p { margin:0 0 8px; }
-#catalog-dialog .catalog-quotes { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); align-items:end; gap:16px; margin:22px 0 0; }
+#catalog-dialog .catalog-quotes { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:16px; margin:22px 0 0; }
 #catalog-dialog .catalog-quotes > div { display:block; background:transparent; padding:0; }
 #catalog-dialog .catalog-quotes dt { font-size:12px; color:var(--ink-3); margin-bottom:5px; }
 #catalog-dialog .catalog-quotes dd { color:var(--ink); font-size:20px; overflow-wrap:anywhere; }
 #catalog-dialog .catalog-current-price dd { font-size:34px; line-height:1.15; letter-spacing:-.035em; }
+#catalog-dialog .catalog-last-sold dd[data-available="true"] { font-size:34px; line-height:1.15; letter-spacing:-.035em; }
+#catalog-dialog .catalog-last-sold dd[data-available="false"] { font-size:17px; line-height:1.45; color:var(--ink-2); }
+#catalog-last-sold-status { line-height:1.55; margin:12px 0; }
+#catalog-dialog .catalog-sale-condition { max-width:210px; margin:0 0 10px; }
+#catalog-dialog .catalog-low-price { margin:0; }
+#catalog-dialog .catalog-low-price b { margin-left:6px; color:var(--ink-2); }
+.last-sold-reference { display:block; color:var(--ink-3); font-size:11px; line-height:1.5; overflow-wrap:anywhere; margin-top:5px; }
+.catalog-watch-tile > .last-sold-reference { padding:0 10px 4px; }
+.market-prices > .last-sold-reference { grid-column:1/-1; }
+.last-sold-setup { border-top:1px solid var(--line); margin-top:16px; padding-top:14px; line-height:1.55; }
+.last-sold-setup p { margin:7px 0; }
+.last-sold-setup code { overflow-wrap:anywhere; }
 #catalog-dialog .catalog-quote-source { font-size:12px; line-height:1.5; color:var(--ink-3); margin:10px 0 0; }
 #catalog-dialog .catalog-quote-actions { margin-top:3px; gap:4px 14px; }
 #catalog-dialog .catalog-quote-actions a { min-height:44px; font-size:13px; }
