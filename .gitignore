@@ -6,6 +6,7 @@ market-summary.json
 signal-performance.json
 .price-cache/
 __pycache__/
+node_modules/
 grand-line-vault-backup*.json
 
 # The version log. 841 lines of reasoning that a browser would download and

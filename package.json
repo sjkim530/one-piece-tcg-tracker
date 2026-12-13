@@ -1,0 +1,14 @@
+{
+  "name": "grand-line-vault-checks",
+  "private": true,
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "test:worker-runtime": "node --test tests-worker-runtime.cjs"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261208.1",
+    "smol-toml": "1.9.1"
+  }
+}

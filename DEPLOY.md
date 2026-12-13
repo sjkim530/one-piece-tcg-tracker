@@ -74,6 +74,35 @@ You can configure the Worker in Cloudflare's **web editor**.
 If you ever do install Node, `cd worker && wrangler deploy` uses the included
 `wrangler.toml` instead.
 
+### Worker runtime check
+
+From the repository root, with Node 24 (or Node 22.19+):
+
+```sh
+npm ci --no-audit --no-fund
+npm run test:worker-runtime
+```
+
+This runs the actual `worker/worker.js` and `worker/last-sold.js` modules in
+Cloudflare's local **workerd** runtime through pinned, test-only Miniflare.
+The entry point, compatibility date and compatibility flags come from
+`worker/wrangler.toml`; the check does not choose a newer runtime configuration
+to make a test pass. Update the pinned runtime dependency when deliberately
+moving the Worker to a compatibility date it does not support.
+
+Four smoke checks cover exact sale normalization (including numeric timezone
+offsets), missing-key behavior, redirect refusal, and catalogue routing/cache/
+CORS/method handling. Native `fetch` still runs inside workerd, which catches
+runtime option errors that the Node unit-test stubs cannot catch. Only its
+outbound network service is replaced with deterministic fixtures, so no
+TCGCSV/CompSniper requests, account login, real keys or provider allowance are
+used. Instances and temporary runtime storage are disposed after each test.
+
+The Pages workflow runs this as a required step before price-data commits,
+app staging or publication, alongside the existing Node tests. These smoke
+checks validate local runtime compatibility; they do not verify live provider
+availability or Cloudflare's production quota limits.
+
 ### Locking it down (optional)
 
 `ALLOWED_ORIGINS` in `worker.js` defaults to `['*']`. To restrict browser access,
