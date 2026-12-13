@@ -1722,6 +1722,13 @@ select:hover:enabled { border-color: var(--sea); }
 #catalog-dialog .catalog-last-sold dd[data-available="false"] { font-size:17px; line-height:1.45; color:var(--ink-2); }
 #catalog-last-sold-status { line-height:1.55; margin:12px 0; }
 #catalog-dialog .catalog-sale-condition { max-width:210px; margin:0 0 10px; }
+.catalog-recent-sales { border-block:1px solid var(--line); margin:12px 0; padding:12px 0; }
+.catalog-recent-sales summary { cursor:pointer; font-weight:650; line-height:1.5; }
+.recent-sales-list { list-style:none; padding:0; margin:0; }
+.recent-sales-list li { display:flex; align-items:start; justify-content:space-between; gap:14px; padding:10px 0; border-top:1px solid var(--line); }
+.recent-sales-list li > div { min-width:0; }
+.recent-sales-list time,.recent-sales-list .small { display:block; line-height:1.5; overflow-wrap:anywhere; }
+.recent-sales-list strong { flex-shrink:0; font-variant-numeric:tabular-nums; }
 #catalog-dialog .catalog-low-price { margin:0; }
 #catalog-dialog .catalog-low-price b { margin-left:6px; color:var(--ink-2); }
 .last-sold-reference { display:block; color:var(--ink-3); font-size:11px; line-height:1.5; overflow-wrap:anywhere; margin-top:5px; }

@@ -267,7 +267,7 @@ test('no sale caches, wrong-context responses never cache, and list peeks cost n
   for (let n = 0; n < 1000; n++) assert.equal(client.peek(id).status, 'not_checked'); assert.equal(calls, 0);
   assert.equal((await client.lookup(id)).status, 'no_sale'); await client.lookup(id); assert.equal(calls, 1);
   const bad = L.create({ base: () => 'https://worker.example', now: () => now, storage: memory(), fetcher: async () => json(record({ condition: 'LP' })) });
-  assert.equal((await bad.lookup(id)).status, 'unavailable'); assert.equal(bad.peek(id).status, 'not_checked');
+  assert.equal((await bad.lookup(id)).status, 'unavailable'); assert.equal(bad.peek(id).status, 'unavailable');
 });
 
 test('blocked storage displays confirmed session data with save warning; corrupted cache cannot invent evidence', async () => {
@@ -341,7 +341,7 @@ test('UI distinctly explains missing connection, stale cached data, old sale age
   }
   const h = uiHarness();
   h.context.lastSold.peek = () => { throw Error('Graded references must not read raw cache'); };
-  assert.match(vm.runInContext("lastSoldReference({id:'668640'},'Foil','NM',true)", h.context), /Graded feed unavailable/);
+  assert.match(vm.runInContext("lastSoldReference({id:'668640'},'Foil','NM',true)", h.context), /Raw sales only/);
 });
 
 test('Worker catalogue routes, query-ignoring cache, methods and sales CORS remain compatible', async () => {
@@ -359,4 +359,148 @@ test('Worker catalogue routes, query-ignoring cache, methods and sales CORS rema
     const sales = await worker.fetch(new Request(url()), {}, h.ctx);
     assert.equal(sales.headers.get('Access-Control-Allow-Origin'), '*'); assert.equal((await sales.json()).status, 'not_connected');
   } finally { global.caches = oldCaches; global.fetch = oldFetch; }
+});
+
+
+test('recent sample sorts exact valid sales, deduplicates IDs only and retains latest ten', async () => {
+  const { normalizeSales } = await workerSales;
+  const entries = Array.from({ length: 12 }, (_, n) => item({ price: n + 1, saleId: 'sale-' + n,
+    soldAt: `2026-12-12T${String(n).padStart(2, '0')}:00:00Z`, quantity: n + 1 }));
+  entries.push(item({ price: 900, saleId: 'sale-11', soldAt: '2026-12-12T01:00:00Z' }));
+  entries.push(item({ price: 999, language: 'Japanese' }), item({ price: 999, variant: 'Normal' }), item({ price: 999, condition: 'Lightly Played' }));
+  const actual = normalizeSales(provider(entries.reverse()), id, now);
+  assert.equal(actual.recentSales.length, 10);
+  assert.deepEqual(actual.recentSales.map(s => s.priceCents), [1200,1100,1000,900,800,700,600,500,400,300]);
+  assert.deepEqual(actual.sale, actual.recentSales[0]);
+  assert.deepEqual(L.recentMedian(L.validate(actual, id, now)), { count: 10, medianCents: 750 });
+  const same = normalizeSales(provider([item(), item()]), id, now);
+  assert.equal(same.recentSales.length, 2, 'Equal price/time without sale ID is not evidence of a duplicate');
+  assert.deepEqual(normalizeSales(provider([]), id, now).recentSales, []);
+});
+
+test('median uses displayed per-copy records, not quantities, provider summaries or hidden older sales', () => {
+  const sale = record().sale;
+  for (const [prices, expected] of [[[100], 100], [[100,201],150.5], [[100,200,900],200], [[100,100,100,900],100]]) {
+    const row = record({ sale: { ...sale, priceCents: prices[0], quantity: 999 },
+      recentSales: prices.map((priceCents, n) => ({ ...sale, priceCents, quantity: n === 0 ? 999 : 1 })) });
+    assert.deepEqual(L.recentMedian(L.validate(row,id,now)), {count: prices.length, medianCents: expected});
+  }
+  assert.equal(L.recentMedian(record()), null, 'A legacy latest sale is not a multi-sale sample');
+  assert.equal(L.recentMedian({recentSales:[]}), null);
+  assert.equal(L.recentMedian({recentSales:[{priceCents:NaN}]}), null);
+  const row = record({ recentSales:[{...sale,priceCents:Number.MAX_SAFE_INTEGER-1},{...sale,priceCents:Number.MAX_SAFE_INTEGER}] ,sale:{...sale,priceCents:Number.MAX_SAFE_INTEGER-1}});
+  assert.equal(Number.isFinite(L.recentMedian(L.validate(row,id,now)).medianCents), true);
+});
+
+test('client rejects malformed samples, wrong order, future sales and latest/sample disagreement', () => {
+  const sale = record().sale;
+  for (const recentSales of [null,{},[],Array.from({length:11},()=>sale),[{...sale,priceCents:0}],
+    [{...sale,url:'https://evil.example'}],[{...sale,soldAt:'2026-12-12T16:00:00Z'}],
+    [{...sale,soldAt:'2026-12-10T12:00:00Z'},sale],[{...sale,quantity:0}],
+    [{...sale,priceCents:2}],[sale,{...sale,soldAt:'2026-12-12T13:00:00Z'}]])
+    assert.equal(L.validate(record({recentSales}),id,now),null,JSON.stringify(recentSales));
+  assert.equal(L.validate(record({status:'no_sale',sale:undefined,recentSales:[sale]}),id,now),null);
+  assert.ok(L.validate(record({recentSales:[sale]}),id,now));
+  assert.ok(L.validate(record(),id,now),'Legacy single-sale records stay valid');
+});
+
+test('history query has a separate edge namespace and strict single-value allowlist', async () => {
+  const { handleSales, salesIdentity } = await workerSales;
+  const h=cacheHarness(); let calls=0;
+  const fetcher=async()=>{calls++;return json(provider());};
+  const legacy=url(), recent=new URL(legacy); recent.searchParams.set('recent','10');
+  assert.deepEqual(salesIdentity(recent),id);
+  for(const query of ['&recent=1','&recent=10&recent=10','&recent=','&recent=100','&other=10'])
+    assert.equal(salesIdentity(new URL(legacy.href+query)),null);
+  await handleSales(legacy,{COMPSNIPER_API_KEY:'test-secret'},h.ctx,h.cache,fetcher);
+  await Promise.all(h.writes);
+  await handleSales(recent,{COMPSNIPER_API_KEY:'test-secret'},h.ctx,h.cache,fetcher);
+  await Promise.all(h.writes);
+  await handleSales(recent,{COMPSNIPER_API_KEY:'test-secret'},h.ctx,h.cache,fetcher);
+  assert.equal(calls,2,'One request per namespace, then cached; no per-sale requests');
+  assert.equal(h.rows.size,2);
+});
+
+test('legacy cache upgrades only on explicit action and persists a validated sample with one lookup', async()=>{
+  const storage=memory(); let calls=0, resolve;
+  storage.setItem(L.STORAGE_KEY,JSON.stringify({schema:1,records:[{source:'https://worker.example',record:record()}]}));
+  const client=L.create({base:()=> 'https://worker.example',storage,now:()=>now,fetcher:async target=>{
+    calls++; assert.equal(new URL(target).searchParams.get('recent'),'10');
+    await new Promise(done=>{resolve=done;}); return json(record({recentSales:[record().sale]}));
+  }});
+  assert.equal((await client.lookup(id)).recentSales,undefined); assert.equal(calls,0);
+  const a=client.lookup(id,{recent:true}),b=client.lookup(id,{recent:true}); assert.equal(a,b); resolve();
+  assert.equal((await a).recentSales.length,1);assert.equal(calls,1);
+  await client.lookup(id,{recent:true});assert.equal(calls,1);
+  const restored=L.create({base:()=> 'https://worker.example',storage,now:()=>now});
+  assert.equal(restored.peek(id).recentSales.length,1);
+});
+
+test('legacy Worker rejects history explicitly without losing price or triggering retry loops',async()=>{
+  const storage=memory();let calls=0;
+  storage.setItem(L.STORAGE_KEY,JSON.stringify({schema:1,records:[{source:'https://worker.example',record:record()}]}));
+  const client=L.create({base:()=> 'https://worker.example',storage,now:()=>now,fetcher:async()=>{calls++;return json({status:'invalid_request'},400);}});
+  const result=await client.lookup(id,{recent:true});
+  assert.equal(result.sale.priceCents,1597); assert.equal(result.recentSales,undefined); assert.equal(result.refreshStatus,'unsupported_worker');
+  await client.lookup(id,{recent:true}); assert.equal(calls,1);
+  assert.equal(JSON.parse(storage.getItem(L.STORAGE_KEY)).records[0].record.recentSales,undefined);
+});
+
+test('allowlisted diagnostics survive HTTP failures, stay ephemeral and cooldown peeks never spend quota',async()=>{
+  for(const [body,http,expected] of [[{status:'unavailable',reason:'invalid_response',secret:'private'},502,'invalid_response'],
+    [{status:'unavailable',reason:'upstream_http',upstreamStatus:503},200,'upstream_http'],
+    [{status:'unavailable',reason:'private secret',upstreamStatus:9999},502,undefined]]){
+    const storage=memory();let calls=0,clock=now;
+    const client=L.create({base:()=> 'https://worker.example',storage,now:()=>clock,fetcher:async()=>{calls++;return json(body,http);}});
+    const result=await client.lookup(id);assert.equal(result.reason,expected);
+    assert.equal(client.peek(id).status,'unavailable');assert.ok(client.peek(id).retryAt);
+    for(let n=0;n<10;n++) {client.peek(id);await client.lookup(id);}
+    assert.equal(calls,1);assert.equal(storage.disk.size,0);assert.doesNotMatch(JSON.stringify(result),/private|secret/);
+    clock+=300000;assert.equal(client.peek(id).status,'not_checked');await client.lookup(id);assert.equal(calls,2);
+  }
+});
+
+test('recent sales UI uses validated sample and latest response only, with honest legacy and empty fallbacks',async()=>{
+  const sale=record().sale, h=uiHarness();h.render();
+  assert.equal(h.$('#catalog-recent-sales').open,false);
+  h.pending[0].resolve(record({recentSales:[sale,{...sale,priceCents:2033,quantity:200}]})); await settle();
+  assert.match(h.$('#catalog-recent-sales-summary').textContent,/Median \$18\.15/);
+  assert.match(h.$('#catalog-recent-sales-content').innerHTML,/Median of 2 displayed recorded sales/);
+  assert.match(h.$('#catalog-recent-sales-content').innerHTML,/Near Mint · Foil · English · 200 copies/);
+  h.context.catalogSaleCondition='LP';h.render();assert.equal(h.$('#catalog-recent-sales').open,false);
+  h.pending[1].resolve(record({condition:'LP'}));await settle();
+  assert.match(h.$('#catalog-recent-sales-content').textContent,/only the latest sale/);
+  assert.equal(h.$('#catalog-recent-sales-check').hidden,false);
+  h.render();h.pending[2].resolve(record({status:'no_sale',sale:undefined,recentSales:[]}));await settle();
+  assert.match(h.$('#catalog-recent-sales-content').textContent,/No matching sales/);
+  assert.equal(h.$('#catalog-recent-sales-check').hidden,true);
+});
+
+
+test('client connection and malformed-body failures give safe cause codes, never exception text',async()=>{
+  for(const [fetcher,reason] of [[async()=>{throw Error('private key test-secret');},'request_failed'],
+    [async()=>new Response('private malformed-body test-secret'),'invalid_response'],
+    [async()=>new Response('x'.repeat(8193)),'invalid_response']]){
+    const client=L.create({base:()=> 'https://worker.example',storage:memory(),now:()=>now,fetcher});
+    const result=await client.lookup(id);assert.equal(result.status,'unavailable');assert.equal(result.reason,reason);
+    assert.doesNotMatch(JSON.stringify(result),/private|test-secret|Error|stack/);
+    const h=uiHarness();h.context.lastSold.peek=()=>result;
+    const compact=vm.runInContext("lastSoldReference({id:'668640'},'Foil','NM')",h.context);
+    assert.match(compact,reason==='request_failed'?/failed or timed out/:/could not be verified/);
+    assert.match(compact,/Retry after/);
+  }
+});
+
+test('sample cache and median survive refresh failure without becoming a new successful check',async()=>{
+  const storage=memory(),row=record({recentSales:[record().sale,{...record().sale,priceCents:2000}]});
+  let calls=0,clock=now;
+  const client=L.create({base:()=> 'https://worker.example',storage,now:()=>clock,fetcher:async()=>++calls===1?json(row):json({status:'unavailable',reason:'upstream_http',upstreamStatus:503},502)});
+  await client.lookup(id);clock+=L.TTL;
+  const failed=await client.lookup(id);assert.equal(failed.checkedAt,row.checkedAt);assert.equal(failed.stale,true);
+  assert.equal(failed.refreshStatus,'unavailable');assert.equal(failed.reason,'upstream_http');
+  assert.deepEqual(L.recentMedian(failed),{count:2,medianCents:1798.5});
+  assert.equal(client.peek(id).refreshStatus,'unavailable');clock+=300000;
+  assert.equal(client.peek(id).refreshStatus,undefined);assert.equal(client.peek(id).recentSales.length,2);
+  const restored=L.create({base:()=> 'https://worker.example',storage,now:()=>clock});
+  assert.equal(restored.peek(id).recentSales.length,2);assert.equal(restored.peek(id).reason,undefined);
 });

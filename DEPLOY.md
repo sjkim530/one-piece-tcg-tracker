@@ -110,7 +110,7 @@ replace `'*'` with your Pages origin, e.g. `['https://yourname.github.io']`.
 CORS is a browser restriction, not authentication: anyone who knows the public
 Worker URL can make direct requests and consume the provider allowance.
 
-### Optional TCGplayer last sold (4.7.0)
+### Optional TCGplayer sale references (4.8.0)
 
 The core app and Market Price feed work without a provider account. Last sold
 is configuration pending until these steps are complete:
@@ -151,6 +151,24 @@ Successful exact-scope results, including no matching sale, are cached for
 10-second timeout and a bounded response size. Provider data beyond the small
 normalized sale reference is never returned to the browser.
 
+The optional, single-valued `recent=10` query requests the latest ten matching
+valid recorded sales from that same response. It has a separate edge-cache key
+so a newly upgraded client does not receive an old single-sale edge entry.
+Schema 1 and the existing `sale` field remain compatible with 4.7 clients;
+`recentSales` is additive and its first row agrees with `sale`. Explicit sale
+IDs deduplicate provider repeats; equal prices/times alone do not. All links
+remain fixed TCGplayer product URLs.
+
+Card details keep the list collapsed. Its median is recomputed in the client
+from the displayed records' per-copy prices, one observation per sale regardless
+of quantity, rounded to the nearest cent. The displayed count may be below ten.
+It is a median of this available sample, not a full-market or 30-day median.
+Older browser/Worker-cache single-sale records stay valid but never become a
+sample of one implicitly. Their panel offers **Check recent sales** to request
+the sample explicitly, or the ordinary 24-hour expiry upgrades it later.
+An old Worker that rejects the optional query shows **Worker update needed**
+while retaining the saved price; failures retain the normal cooldown.
+
 The display says **latest recorded sale** because it selects the newest valid
 matching sale from a bounded provider sample, not a guaranteed global latest
 transaction. Product ID, finish, raw condition, English, USD, positive exact
@@ -169,6 +187,14 @@ references. Storage failures can still display confirmed data for the current
 session, with a save warning. Graded holdings do not reuse raw sale records.
 These references do not affect portfolio values, purchase costs, signals,
 targets, or manually entered slab values.
+
+Unavailable lookups distinguish unverified data, failed/timed-out connections,
+provider failures, missing configuration, and request limits. Only fixed reason
+codes are accepted; provider bodies, headers and exception text never appear.
+Failure explanations and retry times are session-only and never replace a
+confirmed saved reference. Reopening after the five-minute cooldown permits
+another selected-card lookup. The configured status alone does not prove live
+provider availability for any particular card.
 
 ### Why the Worker is dumb on purpose
 

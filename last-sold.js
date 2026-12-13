@@ -12,6 +12,18 @@ const OQ_LAST_SOLD = (() => {
   const timestamp = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value)
     && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 19) === value.slice(0, 19) ? Date.parse(value) : NaN;
   const productUrl = id => 'https://www.tcgplayer.com/product/' + id;
+  function cleanSale(sale, expected, checked) {
+    const sold = timestamp(sale?.soldAt);
+    if (!Number.isSafeInteger(sale?.priceCents) || sale.priceCents <= 0 || !Number.isSafeInteger(sale.quantity) || sale.quantity < 1 ||
+        !Number.isFinite(sold) || sold <= 0 || sold > checked || sale.url !== productUrl(expected.productId)) return null;
+    return { priceCents: sale.priceCents, quantity: sale.quantity, soldAt: new Date(sold).toISOString(), url: productUrl(expected.productId) };
+  }
+  function recentMedian(row) {
+    if (!Array.isArray(row?.recentSales) || !row.recentSales.length || row.recentSales.length > 10 ||
+        row.recentSales.some(sale => !Number.isSafeInteger(sale?.priceCents) || sale.priceCents <= 0)) return null;
+    const prices = row.recentSales.map(sale => sale.priceCents).sort((a, b) => a - b), middle = Math.floor(prices.length / 2);
+    return { count: prices.length, medianCents: prices.length % 2 ? prices[middle] : prices[middle - 1] + (prices[middle] - prices[middle - 1]) / 2 };
+  }
   function validate(row, expected, now = Date.now()) {
     if (!row || !expected || row.schema !== 1 || !['ok', 'no_sale'].includes(row.status) ||
         row.source !== 'tcgplayer' || row.provider !== 'compsniper' || row.scope !== 'recent_records' ||
@@ -22,10 +34,15 @@ const OQ_LAST_SOLD = (() => {
     const clean = { schema: 1, status: row.status, ...expected, language: 'English', currency: 'USD',
       source: 'tcgplayer', provider: 'compsniper', scope: 'recent_records', checkedAt: new Date(checked).toISOString() };
     if (row.status === 'ok') {
-      const sale = row.sale, sold = timestamp(sale?.soldAt);
-      if (!Number.isSafeInteger(sale?.priceCents) || sale.priceCents <= 0 || !Number.isSafeInteger(sale.quantity) || sale.quantity < 1 ||
-          !Number.isFinite(sold) || sold <= 0 || sold > checked || sale.url !== productUrl(expected.productId)) return null;
-      clean.sale = { priceCents: sale.priceCents, quantity: sale.quantity, soldAt: new Date(sold).toISOString(), url: productUrl(expected.productId) };
+      clean.sale = cleanSale(row.sale, expected, checked);
+      if (!clean.sale) return null;
+    }
+    if (Object.hasOwn(row, 'recentSales')) {
+      if (!Array.isArray(row.recentSales) || row.recentSales.length > 10 ||
+          (row.status === 'ok' ? !row.recentSales.length : row.recentSales.length)) return null;
+      clean.recentSales = row.recentSales.map(sale => cleanSale(sale, expected, checked));
+      if (clean.recentSales.some(sale => !sale) || clean.recentSales.some((sale, i, sales) => i && sale.soldAt > sales[i - 1].soldAt) ||
+          clean.sale && JSON.stringify(clean.sale) !== JSON.stringify(clean.recentSales[0])) return null;
     }
     return clean;
   }
@@ -56,7 +73,8 @@ const OQ_LAST_SOLD = (() => {
     }
     function peek(id, src = source()) {
       if (!id) return { status: 'unsupported' };
-      const entry = records.get(scopedKey(src, id));
+      const key = scopedKey(src, id), entry = records.get(key), failure = failures.get(key);
+      if (failure && now() - failure.at < 300000) return { ...failure.result, retryAt: new Date(failure.at + 300000).toISOString() };
       const row = validate(entry?.record, id, now());
       return row ? { ...row, stale: now() - Date.parse(row.checkedAt) >= TTL, persisted: entry.persisted !== false }
         : { status: 'not_checked' };
@@ -65,24 +83,27 @@ const OQ_LAST_SOLD = (() => {
       const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 12000);
       try {
         const response = await fetcher(path, { signal: controller.signal, cache: 'no-store', credentials: 'omit', redirect: 'error' });
-        if (!response.ok) return { status: response.status === 404 ? 'unsupported_worker' : response.status === 429 ? 'rate_limited' : 'unavailable' };
         const text = await response.text();
-        if (text.length > 8192) return { status: 'unavailable' };
-        return JSON.parse(text);
-      } catch (_) { return { status: 'unavailable' }; }
+        if (text.length > 8192) return { status: 'unavailable', reason: 'invalid_response' };
+        let result;
+        try { result = JSON.parse(text); } catch (_) { result = { status: 'unavailable', reason: 'invalid_response' }; }
+        if (!response.ok) result = { ...result,
+          status: [400, 404].includes(response.status) ? 'unsupported_worker' : response.status === 429 ? 'rate_limited' : 'unavailable' };
+        return result;
+      } catch (_) { return { status: 'unavailable', reason: 'request_failed' }; }
       finally { clearTimeout(timer); }
     }
-    function lookup(id) {
+    function lookup(id, { recent = false } = {}) {
       const src = source(), cached = peek(id, src);
       if (!id || !src || src === './mockapi') return Promise.resolve({ status: id ? 'not_connected' : 'unsupported' });
-      if (cached.checkedAt && !cached.stale) return Promise.resolve(cached);
+      if (cached.checkedAt && !cached.stale && (!recent || Array.isArray(cached.recentSales))) return Promise.resolve(cached);
       const key = scopedKey(src, id), previous = failures.get(key);
       if (pending.has(key)) return pending.get(key);
       if (previous && now() - previous.at < 300000) return Promise.resolve(previous.result);
       if (capability?.source === src && capability.status === 'not_connected' && now() - capability.at < 300000)
         return Promise.resolve(cached.checkedAt ? { ...cached, refreshStatus: 'not_connected' } : { status: 'not_connected' });
       const task = (async () => {
-        const query = new URLSearchParams({ printing: id.printing, condition: id.condition });
+        const query = new URLSearchParams({ printing: id.printing, condition: id.condition, recent: '10' });
         const raw = await request(src + '/sales/' + id.productId + '?' + query);
         const row = validate(raw, id, now());
         if (row) {
@@ -95,7 +116,13 @@ const OQ_LAST_SOLD = (() => {
         }
         const status = ['not_connected', 'rate_limited', 'unsupported_worker', 'no_product'].includes(raw?.status) ? raw.status : 'unavailable';
         if (status === 'not_connected') capability = { source: src, status, at: now() };
-        const result = cached.checkedAt ? { ...cached, refreshStatus: status } : { status };
+        const reason = ['ok', 'no_sale'].includes(raw?.status) ? 'invalid_response'
+          : ['upstream_http', 'invalid_response', 'request_failed'].includes(raw?.reason) ? raw.reason : undefined;
+        const upstreamStatus = reason === 'upstream_http' && Number.isInteger(raw.upstreamStatus) && raw.upstreamStatus >= 300 && raw.upstreamStatus <= 599
+          ? raw.upstreamStatus : undefined;
+        const diagnostic = { ...(reason ? { reason } : {}), ...(upstreamStatus ? { upstreamStatus } : {}) };
+        const result = cached.checkedAt ? { ...cached, refreshStatus: status, ...diagnostic } : { status, ...diagnostic };
+        result.retryAt = new Date(now() + 300000).toISOString();
         failures.set(key, { at: now(), result });
         if (failures.size > MAX_RECORDS) failures.delete(failures.keys().next().value);
         return result;
@@ -114,6 +141,6 @@ const OQ_LAST_SOLD = (() => {
     }
     return { peek, lookup, status };
   }
-  return { TTL, STORAGE_KEY, MAX_RECORDS, CONDITIONS, identity, keyOf, timestamp, productUrl, validate, create };
+  return { TTL, STORAGE_KEY, MAX_RECORDS, CONDITIONS, identity, keyOf, timestamp, productUrl, recentMedian, validate, create };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = OQ_LAST_SOLD;

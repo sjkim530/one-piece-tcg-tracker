@@ -60,7 +60,9 @@ function fixture() {
   return {
     marketplace: 'tcgplayer', product: { productId: 668640 }, summary: { currency: 'USD' }, salesHistory: 'full',
     items: [{ condition: 'Near Mint', variant: 'Foil', language: 'English', price: 15.97, quantity: 1,
-      soldAt: '2026-07-01T13:30:49.347+05:30' }]
+      soldAt: '2026-07-01T13:30:49.347+05:30' },
+      { condition: 'Near Mint', variant: 'Foil', language: 'English', price: 16, quantity: 3,
+        soldAt: '2026-06-30T08:00:00Z' }]
   };
 }
 
@@ -73,7 +75,7 @@ test('workerd reads the deployed compatibility settings and normalizes a sale th
     assert.equal(request.headers.get('Authorization'), 'Bearer ' + TEST_KEY);
     return Response.json(fixture());
   });
-  const response = await h.fetch(salePath, { headers: { Origin: 'https://app.test' } });
+  const response = await h.fetch(salePath + '&recent=10', { headers: { Origin: 'https://app.test' } });
   const data = await response.json();
   assert.equal(response.status, 200, JSON.stringify(data));
   assert.equal(response.headers.get('Access-Control-Allow-Origin'), '*');
@@ -84,6 +86,11 @@ test('workerd reads the deployed compatibility settings and normalizes a sale th
   assert.equal(data.sale.priceCents, 1597);
   assert.equal(data.sale.soldAt, '2026-07-01T08:00:49.347Z');
   assert.equal(data.sale.url, 'https://www.tcgplayer.com/product/668640');
+  assert.equal(data.recentSales.length, 2);
+  assert.deepEqual(data.recentSales[0], data.sale);
+  assert.equal(data.recentSales[1].priceCents, 1600);
+  assert.equal(data.recentSales[1].quantity, 3);
+  assert.equal((await (await h.fetch(salePath + '&recent=10')).json()).recentSales.length, 2);
   assert.equal(h.requests.length, 1, 'Exactly one fixture request; no live provider is contacted');
 });
 

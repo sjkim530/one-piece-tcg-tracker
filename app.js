@@ -6,7 +6,7 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '4.7.0';
+  const APP_VERSION = '4.8.0';
   const NAV = OQ_NAV;
   const lastSold = OQ_LAST_SOLD.create({ base: () => SRC.base() });
 
@@ -4122,6 +4122,11 @@
         <p id="catalog-last-sold-status" class="small muted" role="status" aria-live="polite"></p>
         <label class="fld catalog-sale-condition"><span>Raw sale condition</span><select id="catalog-sale-condition">
           ${Object.entries(OQ_LAST_SOLD.CONDITIONS).map(([code, label]) => `<option value="${code}"${code === catalogSaleCondition ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select></label>
+        <details id="catalog-recent-sales" class="catalog-recent-sales">
+          <summary id="catalog-recent-sales-summary">Recent sales</summary>
+          <div id="catalog-recent-sales-content"></div>
+          <button type="button" class="btn" id="catalog-recent-sales-check" hidden>Check recent sales</button>
+        </details>
         <p class="catalog-low-price small muted">Lowest listing <b id="catalog-detail-low"></b></p>
         <p class="small muted catalog-quote-source">${esc(catalogDate())}</p>
         <div class="catalog-quote-actions">
@@ -4134,6 +4139,7 @@
       catalogSaleCondition = event.currentTarget.value;
       renderCatalogLastSold(card);
     });
+    $('#catalog-recent-sales-check').addEventListener('click', () => renderCatalogLastSold(card, true));
     renderGameplay(card);
     renderCatalogComps(card);
     renderWatchEditor(card);
@@ -4190,18 +4196,24 @@
   }
 
   function saleStateText(result) {
+    if (result.status === 'unavailable') {
+      if (result.reason === 'invalid_response') return 'Sale data could not be verified';
+      if (result.reason === 'upstream_http') return 'Sale provider temporarily unavailable';
+      if (result.reason === 'request_failed') return 'Sale lookup failed or timed out';
+    }
     return { not_checked: 'Not checked · Open card', not_connected: 'Feed not connected', unsupported_worker: 'Worker update needed',
       rate_limited: 'Feed request limit reached', no_product: 'Product unavailable', unsupported: 'Exact finish unavailable',
       unavailable: 'Feed unavailable', loading: 'Checking…', no_sale: 'No matching recorded sale' }[result.status] || 'Feed unavailable';
   }
 
   function lastSoldReference(card, printing, condition = 'NM', graded = false) {
-    if (graded) return '<span class="last-sold-reference">Last sold · Graded feed unavailable</span>';
+    if (graded) return '<span class="last-sold-reference" title="TCGplayer sale references cover raw cards. Graded sale prices are not supported yet.">Last sold · Raw sales only</span>';
     const id = OQ_LAST_SOLD.identity(card?.id, printing, condition), result = lastSold.peek(id);
     const text = result.sale ? E.money(result.sale.priceCents / 100, 2) + ` · ${condition} · ${printing} · Sold ${saleDate(result.sale.soldAt)}` + (result.stale ? ' · Stale check' : '')
+        + (result.refreshStatus ? ' · ' + saleStateText({ ...result, status: result.refreshStatus }) : '')
       : saleStateText(result) + (result.stale ? ' · Stale check' : '');
     return `<span class="last-sold-reference"${id ? ` data-last-sold="${esc(JSON.stringify([id.productId, id.printing, id.condition]))}"` : ''}
-      title="${esc('TCGplayer via CompSniper · Latest recorded sale, per copy excluding shipping' + (result.checkedAt ? ' · Checked ' + saleDate(result.checkedAt, true) : ''))}">Last sold · ${esc(text)}</span>`;
+      title="${esc('TCGplayer via CompSniper · Latest recorded sale, per copy excluding shipping' + (result.checkedAt ? ' · Checked ' + saleDate(result.checkedAt, true) : '') + (result.retryAt ? ' · Retry after ' + saleDate(result.retryAt, true) : ''))}">Last sold · ${esc(text)}</span>`;
   }
 
   function refreshLastSoldReferences() {
@@ -4216,10 +4228,12 @@
     });
   }
 
-  function renderCatalogLastSold(card) {
+  function renderCatalogLastSold(card, recent = false) {
     const id = OQ_LAST_SOLD.identity(card.id, catalogPrinting, catalogSaleCondition);
     const request = ++catalogSaleRequest, key = catalogCardKey, printing = catalogPrinting, condition = catalogSaleCondition;
     const current = () => request === catalogSaleRequest && key === catalogCardKey && printing === catalogPrinting && condition === catalogSaleCondition;
+    $('#catalog-recent-sales').open = false;
+    $('#catalog-recent-sales-check').disabled = true;
     const render = result => {
       if (!current()) return;
       const price = $('#catalog-detail-last-sold'), status = $('#catalog-last-sold-status');
@@ -4230,14 +4244,36 @@
         ? `${identity}. TCGplayer via CompSniper · Latest recorded sale, per copy excluding shipping. ` +
           (result.sale ? `Sold ${saleDate(result.sale.soldAt, true)}${Date.now() - Date.parse(result.sale.soldAt) > 30 * 86400000 ? ' · Sale over 30 days old' : ''}. ` : 'No exact match in the provider’s recent records. ') +
           `Checked ${saleDate(result.checkedAt, true)}${result.stale ? ' · Stale check' : ''}.` +
-          (result.refreshStatus ? ` ${saleStateText({ status: result.refreshStatus })}; showing cached reference.` : '') +
+          (result.refreshStatus ? ` ${saleStateText({ ...result, status: result.refreshStatus })}; showing cached reference.` : '') +
           (result.persisted === false ? ' This reference could not be saved on this device.' : '')
         : `${identity}. TCGplayer via CompSniper · ${saleStateText(result)}.` +
           (result.status === 'not_connected' ? ' Configure the server-side feed in Settings.' : '');
+      if (result.retryAt) status.textContent += ` Reopen the card after ${saleDate(result.retryAt, true)} to retry.`;
+      renderRecentSales(result, condition, printing);
     };
     const cached = lastSold.peek(id);
     render(cached.checkedAt ? cached : { status: id ? 'loading' : 'unsupported' });
-    lastSold.lookup(id).then(result => { render(result); refreshLastSoldReferences(); });
+    lastSold.lookup(id, { recent }).then(result => {
+      render(result);
+      if (current()) $('#catalog-recent-sales-check').disabled = false;
+      refreshLastSoldReferences();
+    });
+  }
+
+  function renderRecentSales(result, condition, printing) {
+    const summary = $('#catalog-recent-sales-summary'), content = $('#catalog-recent-sales-content');
+    const median = OQ_LAST_SOLD.recentMedian(result);
+    $('#catalog-recent-sales-check').hidden = !result.checkedAt || Object.hasOwn(result, 'recentSales');
+    summary.textContent = median ? `Recent sales · Median ${E.money(Math.round(median.medianCents) / 100, 2)}` : 'Recent sales';
+    if (!median) {
+      content.textContent = result.checkedAt && !Object.hasOwn(result, 'recentSales')
+        ? 'This saved reference contains only the latest sale. Choose Check recent sales to request the sample now, or wait for its next regular refresh.'
+        : result.status === 'no_sale' ? 'No matching sales in the provider’s recent records.' : saleStateText(result) + '.';
+      return;
+    }
+    const identity = `${OQ_LAST_SOLD.CONDITIONS[condition]} · ${printing} · English`;
+    content.innerHTML = `<p class="small muted">Median of ${median.count} displayed recorded sale${median.count === 1 ? '' : 's'}, per copy excluding shipping. Each sale counts once regardless of quantity; rounded to the nearest cent. This sample is not a 30-day or full-market median.${result.stale ? ' The check is stale.' : ''}${result.refreshStatus ? ' Refresh failed; showing the saved sample.' : ''}</p>
+      <ol class="recent-sales-list">${result.recentSales.map(sale => `<li><div><time datetime="${esc(sale.soldAt)}">${esc(saleDate(sale.soldAt, true))}</time><span class="small muted">${esc(identity)} · ${sale.quantity} ${sale.quantity === 1 ? 'copy' : 'copies'}</span></div><strong>${E.money(sale.priceCents / 100, 2)}</strong></li>`).join('')}</ol>`;
   }
 
   function renderGameplay(card) {

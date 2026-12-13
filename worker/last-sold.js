@@ -9,8 +9,9 @@ export function salesIdentity(url) {
   const match = url.pathname.match(/^\/sales\/([1-9]\d{0,9})$/);
   const printing = url.searchParams.get('printing'), condition = url.searchParams.get('condition');
   if (!match || !['Normal', 'Foil'].includes(printing) || !Object.hasOwn(CONDITIONS, condition) ||
-      [...url.searchParams.keys()].some(key => !['printing', 'condition'].includes(key)) ||
-      url.searchParams.getAll('printing').length !== 1 || url.searchParams.getAll('condition').length !== 1) return null;
+      [...url.searchParams.keys()].some(key => !['printing', 'condition', 'recent'].includes(key)) ||
+      url.searchParams.getAll('printing').length !== 1 || url.searchParams.getAll('condition').length !== 1 ||
+      url.searchParams.has('recent') && (url.searchParams.getAll('recent').length !== 1 || url.searchParams.get('recent') !== '10')) return null;
   return { productId: match[1], printing, condition };
 }
 function cents(value) {
@@ -37,22 +38,33 @@ export function normalizeSales(data, id, now = Date.now()) {
   if (!data || data.marketplace !== 'tcgplayer' || String(data.product?.productId) !== id.productId ||
       data.summary?.currency !== 'USD' || !['full', 'limited'].includes(data.salesHistory) ||
       !Array.isArray(data.items) || data.items.length > 100) return null;
-  let latest = null, matched = 0;
-  for (const item of data.items) {
+  let matched = 0;
+  const sales = [], seen = new Set();
+  for (const [order, item] of data.items.entries()) {
     if (!item || typeof item.condition !== 'string' || typeof item.variant !== 'string' || typeof item.language !== 'string') return null;
     if (item?.condition !== CONDITIONS[id.condition] || item.variant !== id.printing || item.language !== 'English') continue;
     matched++;
     const priceCents = cents(item.price), sold = date(item.soldAt);
     if (priceCents == null || !Number.isSafeInteger(item.quantity) || item.quantity < 1 ||
         item.currency != null && item.currency !== 'USD' || !Number.isFinite(sold) || sold <= 0 || sold > now) continue;
-    if (!latest || sold > latest.time) latest = { time: sold, priceCents, quantity: item.quantity };
+    const saleId = typeof item.saleId === 'string' && item.saleId ? item.saleId : null;
+    sales.push({ time: sold, priceCents, quantity: item.quantity, order, saleId });
   }
   // Malformed exact-match records are unavailable, rather than evidence of no sales.
-  if (matched && !latest) return null;
-  const result = { schema: 1, status: latest ? 'ok' : 'no_sale', ...id, language: 'English', currency: 'USD',
+  if (matched && !sales.length) return null;
+  sales.sort((a, b) => b.time - a.time || a.order - b.order);
+  const recentSales = sales.filter(sale => {
+    if (sale.saleId && seen.has(sale.saleId)) return false;
+    if (sale.saleId) seen.add(sale.saleId);
+    return true;
+  }).slice(0, 10).map(sale => ({ priceCents: sale.priceCents, quantity: sale.quantity,
+    soldAt: new Date(sale.time).toISOString(), url: 'https://www.tcgplayer.com/product/' + id.productId }));
+  const result = { schema: 1, status: recentSales.length ? 'ok' : 'no_sale', ...id, language: 'English', currency: 'USD',
     source: 'tcgplayer', provider: 'compsniper', scope: 'recent_records', checkedAt: new Date(now).toISOString() };
-  if (latest) result.sale = { priceCents: latest.priceCents, quantity: latest.quantity, soldAt: new Date(latest.time).toISOString(),
-    url: 'https://www.tcgplayer.com/product/' + id.productId };
+  // Additive schema-1 field: older clients still use sale, older cached records
+  // simply lack recentSales. No second provider request is needed for the list.
+  result.recentSales = recentSales;
+  if (recentSales.length) result.sale = recentSales[0];
   return result;
 }
 async function boundedJson(response) {
@@ -74,7 +86,9 @@ export async function handleSales(url, env, ctx, cache = caches.default, fetcher
   const id = salesIdentity(url);
   if (!id) return json({ status: 'invalid_request' }, 400);
   if (!env.COMPSNIPER_API_KEY) return json({ status: 'not_connected' });
-  const cacheKey = new Request(url.origin + '/sales/' + id.productId + '?' + new URLSearchParams({ printing: id.printing, condition: id.condition }));
+  const cacheQuery = new URLSearchParams({ printing: id.printing, condition: id.condition });
+  if (url.searchParams.has('recent')) cacheQuery.set('recent', '10');
+  const cacheKey = new Request(url.origin + '/sales/' + id.productId + '?' + cacheQuery);
   const cached = await cache.match(cacheKey);
   if (cached) return cached;
   const key = cacheKey.url;
