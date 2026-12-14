@@ -6,7 +6,7 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '4.8.0';
+  const APP_VERSION = '4.8.1';
   const NAV = OQ_NAV;
   const lastSold = OQ_LAST_SOLD.create({ base: () => SRC.base() });
 
@@ -2602,7 +2602,7 @@
       return `<button type="button" class="binder" data-col="${esc(c.id)}" aria-pressed="${sameBinder(c.id, S.curCol)}" aria-controls="binder-holdings">
         <span class="bn"><b>${esc(c.name)}${c.locked
             ? '<span class="lockicon" title="Permanent binder">🔒</span>' : ''}</b>
-          <span>${(D.COLLECTION_KINDS[c.kind] || {}).label || c.kind} · ${v.cards} cards${
+          <span>${(D.COLLECTION_KINDS[c.kind] || {}).label || c.kind} · ${v.cards} ${v.cards === 1 ? 'card' : 'cards'}${
             isTrade && rate !== 100 ? ` · ${rate}% of market` : ''}</span></span>
         <span class="bv">${E.money(isTrade ? v.total * rate / 100 : v.total)}${
           isTrade && rate !== 100
@@ -2861,7 +2861,7 @@
 
     $('#col-title').textContent = col.name;
     $('#col-sub').innerHTML =
-      `${v.cards} cards · ${traded ? '' : '<b>'}${E.money(v.total)}${traded ? ' reference' : '</b>'}` +
+      `${v.cards} ${v.cards === 1 ? 'card' : 'cards'} · ${traded ? '' : '<b>'}${E.money(v.total)}${traded ? ' reference' : '</b>'}` +
       (traded ? ` · <b style="color:var(--brass)">${E.money(v.total * rate / 100)} at ${rate}%</b>` : '') +
       (v.unpriced ? ` · <span class="muted">${v.unpriced} unpriced</span>` : '');
     $('#col-price-source').textContent = ['Raw values use market references across conditions. Manual values override them.',
@@ -2923,6 +2923,7 @@
                </select>`}
         </div></td>
         <td class="num" data-l="Qty"><input type="number" class="it-qty" data-id="${esc(it.id)}" min="0" step="1"
+          aria-label="Quantity for ${esc(title)}"
              value="${qty}" style="width:62px;text-align:right;padding:4px 6px;font-size:12px"></td>
         <td class="num" data-l="Each">${graded || manual != null
             ? `<input type="number" class="it-value" data-id="${esc(it.id)}" min="0" step="0.01"
