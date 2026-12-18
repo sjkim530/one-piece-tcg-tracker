@@ -132,10 +132,51 @@ test('library renders failed metadata as unavailable and sealed-only groups with
   const nodes=new Map(),$=selector=>{if(!nodes.has(selector))nodes.set(selector,node());return nodes.get(selector);};
   const S={cards:[],products:[{id:1,groupId:'sealed'}],libraryCategory:'Special',catalogFeed:{partial:true},catalogGroups:[
     {group:'failed',name:'New group',abbreviation:'XY',failed:true},{group:'sealed',name:'Collection Sets',abbreviation:'OP-CS'}]};
-  const context=vm.createContext({NAV,S,$,$$:()=>[],esc:v=>String(v??''),completionSnapshot:()=>({groups:new Map()}),
-    completionMarkup:()=>'<span>No loaded card listings</span>'});
+  const context=vm.createContext({NAV,S,$,$$:()=>[],esc:v=>String(v??'')});
   vm.runInContext(app.slice(app.indexOf('  function renderLibrary('),app.indexOf('  function openLibraryGroup('))+'\nthis.render=renderLibrary;',context);context.render();
+  assert.doesNotMatch($('#library-list').innerHTML, /<progress|% owned/);
   assert.match($('#library-list').innerHTML,/Card listings unavailable/);assert.match($('#library-list').innerHTML,/1 sealed\b/);assert.match($('#library-list').innerHTML,/Sealed products only/);
   assert.match($('#library-list').innerHTML,/data-library-group="group:sealed">/);
   assert.doesNotMatch($('#library-list').innerHTML,/0%|0\/0|Released|release date/);
+});
+
+test('slide panel Back preserves current filters and Forward reopens the same panel', () => {
+  const h = routesHarness();
+  h.switchTab('set');
+  const page = h.history.state;
+  const panel = Object.assign(new EventTarget(), {
+    id:'set-filter-panel', open:false,
+    matches:selector=>selector==='.slide-panel', closest:()=>({dataset:{view:'set'}}),
+    showModal(){this.open=true;}, close(){this.open=false;}
+  });
+  const trigger = Object.assign(new EventTarget(), {dataset:{panel:panel.id}});
+  const listeners = [];
+  h.context.Event = Event;
+  h.context.document.getElementById = id=>id===panel.id ? panel : null;
+  h.context.$$ = selector=>selector==='[data-panel]' ? [trigger] : selector==='.slide-panel' ? [panel] : [];
+  h.context.window.addEventListener = (_,listener)=>listeners.push(listener);
+  vm.runInContext('wireSlidePanels()',h.context);
+  const navigate = state=>{
+    h.history.state=state;
+    let handled=false;
+    listeners[0]({state,stopImmediatePropagation(){handled=true;}});
+    assert.equal(handled,true);
+  };
+  trigger.dispatchEvent(new Event('click'));
+  const entry = h.history.state;
+  assert.equal(entry.oqPanel,panel.id);
+  h.$('#set-ownership').value='missing';
+  navigate(page);
+  assert.equal(panel.open,false);
+  assert.equal(h.history.state.oqSet.ownership,'missing');
+  navigate(entry);
+  assert.equal(panel.open,true);
+  assert.equal(h.S.setBrowse.ownership,'missing');
+  const nested=h.$('#transaction-dialog');
+  nested.open=true;
+  nested.close=()=>{nested.open=false;};
+  navigate(page);
+  assert.equal(nested.open,false);
+  assert.equal(panel.open,true);
+  assert.equal(h.history.state.oqPanel,panel.id);
 });

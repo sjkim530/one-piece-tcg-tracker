@@ -41,7 +41,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="icons/jolly-roger-apple-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/jolly-roger-192.png">
 
-<link rel="stylesheet" href="styles.css?v=4.9.0">
+<link rel="stylesheet" href="styles.css?v=4.9.1">
 </head>
 <body class="v4-shell" data-page="library">
 
@@ -120,19 +120,23 @@
 
     <section class="view browse-view hidden" id="view-set" data-view="set" aria-labelledby="set-title">
       <div class="browse-heading"><p id="set-code"></p><h1 id="set-title">Set</h1><p id="set-note"></p></div>
-      <section class="set-completion" id="set-completion" aria-label="Collection progress for this set"></section>
       <div class="browse-tabs" id="set-tabs" role="group" aria-label="Product type">
         <button type="button" data-kind="cards" aria-pressed="true">Cards <span id="set-cards-count"></span></button>
         <button type="button" data-kind="sealed" aria-pressed="false">Sealed <span id="set-sealed-count"></span></button>
       </div>
       <label class="browse-local-search"><span class="visually-hidden">Search this set</span><input id="set-query" type="search" placeholder="Search this set by name or number" autocomplete="off"></label>
-      <details class="browse-filters" id="set-filters"><summary>Filters <span id="set-filter-count"></span></summary><div class="catalog-filter-grid">
+      <div class="panel-links filter-link" id="set-filters"><button type="button" class="panel-link" data-panel="set-filter-panel" aria-haspopup="dialog"><strong>Filters</strong><span id="set-filter-count"></span></button></div>
+      <dialog class="slide-panel filter-panel" id="set-filter-panel" aria-labelledby="set-filter-panel-title">
+        <header><button type="button" data-panel-close aria-label="Back" autofocus></button><h2 id="set-filter-panel-title">Set filters</h2></header>
+        <div class="panel-b"><div class="catalog-filter-grid">
         <label class="fld"><span>Rarity / variant</span><select id="set-rarity"></select></label>
         <label class="fld"><span>Card type</span><select id="set-type"></select></label>
         <label class="fld"><span>Color</span><select id="set-color"></select></label>
         <label class="fld"><span>In your collection</span><select id="set-ownership"><option value="">All cards</option><option value="owned">Owned</option><option value="missing">Missing</option><option value="duplicates">Duplicates · 2+ copies</option></select></label>
         <button class="btn" id="set-clear" type="button">Clear filters</button>
-      </div></details>
+      </div>
+          <button type="button" class="btn primary" data-panel-close>Show results</button></div>
+      </dialog>
       <div class="catalog-toolbar"><p id="set-count" role="status"></p><select id="set-sort" aria-label="Sort this set">
         <option value="number">Card number</option><option value="name">Name</option><option value="price-high">Highest price</option><option value="price-low">Lowest price</option>
       </select></div>
@@ -149,16 +153,19 @@
       </div>
       <label class="text-search-option"><input type="checkbox" id="catalog-text"> Include rules and attributes</label>
       <div class="catalog-browser">
-      <details class="catalog-filters" open>
-        <summary>Filters <span id="catalog-filter-count"></span></summary>
-        <div class="catalog-filter-grid">
+      <div class="panel-links filter-link"><button type="button" class="panel-link" data-panel="catalog-filter-panel" aria-haspopup="dialog"><strong>Filters</strong><span id="catalog-filter-count"></span></button></div>
+      <dialog class="slide-panel filter-panel" id="catalog-filter-panel" aria-labelledby="catalog-filter-panel-title">
+        <header><button type="button" data-panel-close aria-label="Back" autofocus></button><h2 id="catalog-filter-panel-title">Search filters</h2></header>
+        <div class="panel-b"><div class="catalog-filter-grid">
           <label class="fld"><span>Set</span><select id="catalog-set"></select></label>
           <label class="fld"><span>Rarity / variant</span><select id="catalog-rarity"></select></label>
           <label class="fld"><span>Card type</span><select id="catalog-type"></select></label>
           <label class="fld"><span>Color</span><select id="catalog-color"></select></label>
           <button class="btn" id="catalog-clear" type="button" hidden>Clear filters</button>
         </div>
-      </details>
+
+          <button type="button" class="btn primary" data-panel-close>Show results</button></div>
+      </dialog>
       <div class="catalog-results">
       <div class="catalog-toolbar">
         <div><h2 id="catalog-results-title">Cards</h2><p id="catalog-count" role="status"></p></div>
@@ -419,25 +426,23 @@
       <div id="stranded-report"></div>
       <div class="collection-overview">
       <div id="col-stats" class="collection-stats"></div>
-      <details class="panel collection-history"><summary>Value history</summary>
+      <div class="panel-links">
+        <button class="panel-link" type="button" data-panel="value-history" aria-haspopup="dialog"><strong>Value history</strong></button>
+        <button class="panel-link" type="button" data-panel="col-transactions" aria-haspopup="dialog"><strong>Transactions</strong><span id="col-transactions-summary"></span></button>
+        <button class="panel-link" type="button" data-panel="opening-results" aria-haspopup="dialog"><strong>Has ripping paid?</strong><span id="score-sub"></span></button>
+      </div>
+      <dialog class="slide-panel collection-history" id="value-history" aria-labelledby="value-history-title">
+        <header><button type="button" data-panel-close aria-label="Back" autofocus></button><h2 id="value-history-title">Value history</h2></header>
         <div class="panel-b">
           <div id="col-history"></div>
           <p class="small muted" id="col-history-coverage" role="status"></p>
         </div>
-      </details>
+      </dialog>
       </div>
 
-      <details class="panel collection-progress" id="col-progress">
-        <summary><strong>Set progress</strong><span id="col-progress-summary"></span></summary>
-        <div class="panel-b">
-          <p class="completion-note">Counts each artwork once across all binders. Based on loaded listings.</p>
-          <label class="fld"><span>Set category</span><select id="col-progress-category"><option>Main</option><option>Promo</option><option>Special</option><option>Starter</option></select></label>
-          <div id="col-progress-list" class="collection-progress-list"></div>
-        </div>
-      </details>
 
-      <details class="panel collection-transactions" id="col-transactions">
-        <summary><strong>Transactions</strong><span id="col-transactions-summary"></span></summary>
+      <dialog class="slide-panel collection-transactions" id="col-transactions" aria-labelledby="col-transactions-title">
+        <header><button type="button" data-panel-close aria-label="Back" autofocus></button><h2 id="col-transactions-title">Transactions</h2></header>
         <div class="panel-b">
           <p class="completion-note">History only. Edit binder quantities separately.</p>
           <div class="transaction-toolbar">
@@ -449,7 +454,7 @@
           <button class="btn small" type="button" id="transaction-undo" hidden>Undo removal</button>
           <div id="transaction-list" class="transaction-list"></div>
         </div>
-      </details>
+      </dialog>
 
       <div class="collection-workspace">
         <div>
@@ -494,9 +499,11 @@
             </div>
           </div>
 
-          <details class="panel collection-add">
-            <summary>Quick add <span class="small muted" id="add-target"></span></summary>
+          <div class="panel-links"><button class="panel-link" type="button" data-panel="quick-add" aria-haspopup="dialog"><strong>Quick add</strong></button></div>
+          <dialog class="slide-panel collection-add" id="quick-add" aria-labelledby="quick-add-title">
+        <header><button type="button" data-panel-close aria-label="Back" autofocus></button><h2 id="quick-add-title">Quick add</h2></header>
             <div class="panel-b">
+              <p class="small muted" id="add-target"></p>
               <div class="grid g-2">
                 <label class="fld"><span>Set</span><select id="add-set"></select></label>
                 <label class="fld"><span>Minimum value</span>
@@ -512,30 +519,25 @@
               <p class="small muted">Tap a card to add it. Tap it again to remove one copy.</p>
               <div id="add-grid" class="cardgrid"></div>
             </div>
-          </details>
+          </dialog>
         </div>
       </div>
 
-      <!-- Occasional, and tall. Collapsed on a phone by default. -->
-      <div class="panel" data-collapse="score" data-collapse-mobile style="margin-top:18px">
-        <div class="panel-h"><h2>Has ripping paid?</h2>
-          <span class="small muted" style="margin-left:auto" id="score-sub"></span></div>
+      <dialog class="slide-panel" id="opening-results" aria-labelledby="opening-results-title">
+        <header><button type="button" data-panel-close aria-label="Back" autofocus></button><h2 id="opening-results-title">Has ripping paid?</h2></header>
         <div class="panel-b">
           <div class="grid g-4" style="gap:10px;align-items:end;margin-bottom:12px">
             <label class="fld" style="margin:0"><span>Set opened</span><select id="op-set"></select></label>
             <label class="fld" style="margin:0"><span>Boxes</span>
               <input type="number" id="op-boxes" min="1" step="1" value="1"></label>
-            <!-- The hint rides on the LABEL line, not under the input. Below it,
-                 it made this cell taller than its siblings, and the row is
-                 align-items:end — so this input sat higher than the others. -->
-            <label class="fld" style="margin:0"><span>Total paid
-                <span class="muted" id="op-cost-hint" style="text-transform:none;letter-spacing:0"></span></span>
-              <input type="number" id="op-cost" min="0" step="1" placeholder="150"></label>
+            <label class="fld" style="margin:0"><span>Total paid ($)</span>
+              <input type="number" id="op-cost" aria-describedby="op-cost-hint" min="0" step="1" placeholder="150"></label>
+            <span class="small muted" id="op-cost-hint"></span>
             <button class="btn primary" id="op-add">Log opening</button>
           </div>
           <div id="score-body"></div>
         </div>
-      </div>
+      </dialog>
 
     </section>
 
@@ -610,26 +612,31 @@
       </div>
       <div class="market-search"><label class="fld"><span>Search cards</span><input type="search" id="sig-search" placeholder="Name, card number, set or finish"></label>
         <button type="button" class="btn ghost" id="sig-clear">Clear all</button></div>
-      <details class="market-filters"><summary>Filters <span id="sig-filter-count"></span></summary>
-        <div class="market-filter-grid">
+      <div class="panel-links filter-link"><button type="button" class="panel-link" data-panel="sig-filter-panel" aria-haspopup="dialog"><strong>Filters</strong><span id="sig-filter-count"></span></button></div>
+      <dialog class="slide-panel filter-panel" id="sig-filter-panel" aria-labelledby="sig-filter-panel-title">
+        <header><button type="button" data-panel-close aria-label="Back" autofocus></button><h2 id="sig-filter-panel-title">Market filters</h2></header>
+        <div class="panel-b"><div class="market-filter-grid">
           <label class="fld"><span>Source set</span><select id="sig-set"><option value="">All source sets</option></select></label>
           <label class="fld"><span>Rarity / variant</span><select id="sig-rarity"><option value="">All rarities</option></select></label>
           <label class="fld"><span>Minimum price ($)</span><input id="sig-min" type="number" min="0" step="0.01" placeholder="0"></label>
           <label class="fld"><span>Maximum price ($)</span><input id="sig-max" type="number" min="0" step="0.01" placeholder="Any"></label>
         </div>
-      </details>
+
+          <button type="button" class="btn primary" data-panel-close>Show results</button></div>
+      </dialog>
       <div class="market-results-toolbar"><div><h2 id="sig-matches">Checking printings…</h2><p id="sig-coverage" class="market-caption"></p></div>
         <label class="fld"><span>Sort</span><select id="sig-sort"><option value="recommended">Recommended</option><option value="change-high">Price change: high to low</option><option value="change-low">Price change: low to high</option><option value="price-high">Price: high to low</option><option value="price-low">Price: low to high</option><option value="name">Name: A–Z</option></select></label></div>
       <select id="sig-call" hidden aria-label="Recommendation"><option value="">All signals</option><option value="Buy Now">Buy</option><option value="Sell Now">Sell</option><option value="Hold">Hold</option><option value="Insufficient data">No clear signal</option></select>
       <div class="market-status"><p id="sig-status" role="status"></p><button id="sig-retry" class="btn" type="button" hidden>Retry history</button></div>
       <div id="sig-results" class="scanner-results" aria-busy="true"></div>
       <button id="sig-more" class="btn" type="button" hidden>Show more printings</button>
-      <details class="market-rules scanner-tracking">
-        <summary>Advanced · Forward signal performance</summary>
-        <p class="small muted">The daily job records flags before outcomes are known and compares them with unflagged cards of similar price and card type on the same date.</p>
+      <div class="panel-links"><button type="button" class="panel-link" data-panel="signal-report" aria-haspopup="dialog"><strong>Signal performance</strong></button></div>
+      <dialog class="slide-panel" id="signal-report" aria-labelledby="signal-report-title">
+        <header><button type="button" data-panel-close aria-label="Back" autofocus></button><h2 id="signal-report-title">Signal performance</h2></header>
+        <div class="panel-b"><p class="small muted">The daily job records flags before outcomes are known and compares them with unflagged cards of similar price and card type on the same date.</p>
         <p class="small muted">Modeled returns assume buying at the lowest listing and selling at Market Price, with standard TCGplayer seller fees and $5 seller shipping. Acquisition shipping and buyer tax are excluded. Repeated printings and overlapping dates can affect results.</p>
-        <div id="sig-tracking" class="small muted"></div>
-      </details>
+        <div id="sig-tracking" class="small muted"></div></div>
+      </dialog>
     </section>
 
     <!-- ==================================================== SETTINGS ==== -->
@@ -640,10 +647,12 @@
       </div>
       <p id="watch-status" class="small muted" role="status"></p>
       <p class="small muted">Raw NM prices · Alerts update on open and refresh.</p>
-      <details class="panel watch-alert-panel"><summary id="watch-alert-summary">Recent alerts</summary><div class="panel-b">
-        <div class="watch-alert-toolbar"><p class="small muted">Recent alerts stay on this device and are excluded from portable backups. Restoring a backup starts new alert baselines.</p><button class="btn ghost small" type="button" id="watch-alert-read-all">Mark all read</button></div>
-        <p class="small" id="watch-alert-status" role="status"></p><div id="watch-alerts"></div>
-      </div></details>
+      <div class="panel-links"><button type="button" class="panel-link" data-panel="watch-inbox" aria-haspopup="dialog"><strong id="watch-alert-summary">Recent alerts</strong></button></div>
+      <dialog class="slide-panel" id="watch-inbox" aria-labelledby="watch-inbox-title">
+        <header><button type="button" data-panel-close aria-label="Back" autofocus></button><h2 id="watch-inbox-title">Recent alerts</h2></header>
+        <div class="panel-b"><div class="watch-alert-toolbar"><p class="small muted">Recent alerts stay on this device and are excluded from portable backups. Restoring a backup starts new alert baselines.</p><button class="btn ghost small" type="button" id="watch-alert-read-all">Mark all read</button></div>
+        <p class="small" id="watch-alert-status" role="status"></p><div id="watch-alerts"></div></div>
+      </dialog>
       <div id="watch-results" class="watch-results" aria-busy="false"></div>
     </section>
 
@@ -674,12 +683,15 @@
           <p id="backup-restore-status" class="small" role="status"></p>
         </div>
       </section>
-      <div class="panel" data-collapse="datasource" data-collapse-mobile>
-        <div class="panel-h"><h2>Data source</h2>
-          <span class="small muted" style="margin-left:auto" id="src-state"></span>
-        </div>
-        <div class="panel-b">
-          <div class="note small" style="margin-bottom:14px">
+      <div class="panel-links settings-links">
+        <button type="button" class="panel-link" data-panel="settings-datasource" aria-haspopup="dialog"><strong>Data source</strong><span class="small muted" style="margin-left:auto" id="src-state"></span></button>
+        <button type="button" class="panel-link" data-panel="settings-boxprices" aria-haspopup="dialog"><strong>Box prices</strong></button>
+        <button type="button" class="panel-link" data-panel="settings-pullrates" aria-haspopup="dialog"><strong>Pull rates</strong></button>
+        <button type="button" class="panel-link" data-panel="settings-data" aria-haspopup="dialog"><strong>Data</strong></button>
+      </div>
+      <dialog class="slide-panel settings-panel" id="settings-datasource" aria-labelledby="settings-datasource-title">
+        <header><button type="button" data-panel-close aria-label="Back" autofocus></button><h2 id="settings-datasource-title">Data source</h2></header>
+        <div class="panel-b"><div class="note small" style="margin-bottom:14px">
             TCGplayer prices via <a href="https://tcgcsv.com/" target="_blank" rel="noopener">TCGCSV</a>. Leave the Worker URL blank to use the default.
           </div>
           <label class="fld">
@@ -697,67 +709,39 @@
             <p id="last-sold-feed-status" role="status">Last-sold feed configuration has not been checked.</p>
             <details><summary>Connection setup</summary>Create a free <a href="https://compsniper.com/tcgplayer-api" target="_blank" rel="noopener noreferrer">CompSniper account</a>. In Cloudflare, open this Worker → Settings → Variables and Secrets → Add → Secret, name it <code>COMPSNIPER_API_KEY</code>, paste the key and deploy. Keep the key on the server.</details>
             <p>Opening a card checks its exact finish and raw condition. References are cached for 24 hours; browsing lists makes no sales requests. The provider’s free allowance is limited.</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="grid g-2">
-        <div class="panel" data-collapse="boxprices" data-collapse-mobile>
-          <div class="panel-h">
-            <h2>Box prices</h2>
-            <button class="btn ghost small" id="reset-boxes" style="margin-left:auto">Reset</button>
-          </div>
-          <div class="panel-b">
+          </div></div>
+      </dialog>
+      <dialog class="slide-panel settings-panel" id="settings-boxprices" aria-labelledby="settings-boxprices-title">
+        <header><button type="button" data-panel-close aria-label="Back" autofocus></button><h2 id="settings-boxprices-title">Box prices</h2></header>
+        <div class="panel-b"><div class="settings-actions"><button class="btn ghost small" id="reset-boxes" style="margin-left:auto">Reset</button></div>
             <div class="note small" style="margin-bottom:14px">
-              Box prices are <strong>live TCGplayer market prices</strong> in v2. Anything you
-              edit turns gold, overrides the live price and is saved to this browser — put in
-              what you actually pay. Only sets with no sealed listing at all (sold out, or not
-              yet released) still show <span class="tag est">EST</span> and fall back to an estimate.
+              Edits override market prices on this device. Gold marks your edits. EST means no sealed listing.
             </div>
             <div style="display:flex;gap:10px;align-items:center;margin-bottom:6px">
               <span style="flex:1"></span>
               <span class="small muted" style="width:110px;text-align:right">Box price</span>
               <span class="small muted" style="width:62px;text-align:right" title="Boxes per case">Bx/case</span>
             </div>
-            <div id="box-editor"></div>
-          </div>
-        </div>
-
-        <div>
-          <div class="panel" data-collapse="pullrates" data-collapse-mobile style="margin-bottom:18px">
-            <div class="panel-h">
-              <h2>Pull rates</h2>
-              <select id="pr-profile" style="width:auto;margin-left:auto"></select>
-              <button class="btn ghost small" id="reset-rates">Reset</button>
-            </div>
-            <div class="panel-b">
+            <div id="box-editor"></div></div>
+      </dialog>
+      <dialog class="slide-panel settings-panel" id="settings-pullrates" aria-labelledby="settings-pullrates-title">
+        <header><button type="button" data-panel-close aria-label="Back" autofocus></button><h2 id="settings-pullrates-title">Pull rates</h2></header>
+        <div class="panel-b"><div class="settings-actions"><select id="pr-profile" aria-label="Pull rate profile or set" style="width:auto;margin-left:auto"></select>
+              <button class="btn ghost small" id="reset-rates">Reset</button></div>
               <div class="note warn small" style="margin-bottom:14px">
-                Bandai publishes nothing. Community tables disagree with each other and most
-                do not even sum to a real box. These do. Adjust them to match what you actually pull —
-                every number in the app moves with them.<br><br>
-                Pick a <b>profile</b> to set every set of that type at once, or pick a <b>single set</b>
-                to override just that one — sets marked <b>✎</b> have their own rates. Slot
-                <em>pool sizes</em> are already per-set everywhere, so a set with 5 Manga Rares
-                gives each one a fifth of the odds without you doing anything.
+                Choose a profile to edit all matching sets or a single set for an override. Rates are estimates.
               </div>
               <div id="rate-editor"></div>
-              <div id="rate-sum" class="small muted" style="margin-top:12px"></div>
-            </div>
-          </div>
-
-          <div class="panel" data-collapse="data" data-collapse-mobile>
-            <div class="panel-h"><h2>Data</h2></div>
-            <div class="panel-b">
-              <div id="data-info" class="small muted" style="margin-bottom:14px"></div>
+              <div id="rate-sum" class="small muted" style="margin-top:12px"></div></div>
+      </dialog>
+      <dialog class="slide-panel settings-panel" id="settings-data" aria-labelledby="settings-data-title">
+        <header><button type="button" data-panel-close aria-label="Back" autofocus></button><h2 id="settings-data-title">Data</h2></header>
+        <div class="panel-b"><div id="data-info" class="small muted" style="margin-bottom:14px"></div>
               <div style="display:flex;gap:9px;flex-wrap:wrap">
                 <button class="btn" id="refresh-data">Refresh prices</button>
                 <button class="btn ghost" id="clear-all">Clear all my settings</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
+              </div></div>
+      </dialog>
     </section>
 
   </main>
@@ -798,6 +782,6 @@ if ('serviceWorker' in navigator) {
 <script src="backup.js?v=4.6.0"></script>
 <script src="navigation.js?v=4.9.0"></script>
 <script src="collection-progress.js?v=4.5.0"></script>
-<script src="app.js?v=4.9.0"></script>
+<script src="app.js?v=4.9.1"></script>
 </body>
 </html>

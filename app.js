@@ -6,7 +6,7 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '4.9.0';
+  const APP_VERSION = '4.9.1';
   const NAV = OQ_NAV;
   const lastSold = OQ_LAST_SOLD.create({ base: () => SRC.base() });
 
@@ -2445,7 +2445,7 @@
         run.signals = new Map(result.rows.map(row => [holdingKey(row.card.id, row.printing), row.signal]));
         run.partial = result.unavailable > 0 || result.storageUnavailable;
         coverage.textContent = copies
-          ? `${history.copies.toLocaleString()} of ${copies.toLocaleString()} copies tracked · Current raw NM holdings at historical market prices. Only dates with all tracked finishes included.`
+          ? `${history.copies.toLocaleString()} of ${copies.toLocaleString()} ${copies === 1 ? "copy" : "copies"} tracked · Current raw NM holdings at historical market prices. Only dates with all tracked finishes included.`
           : '';
         refreshCollectionSignals();
       }
@@ -2488,18 +2488,17 @@
 
     $('#col-stats').innerHTML =
       stat('Collection value', all.cards > all.unpriced ? E.money(all.total, 2) : '—',
-        `${all.cards.toLocaleString()} copies${all.unpriced ? ` · ${all.unpriced.toLocaleString()} unpriced` : ''}`, 'hero') +
+        `${all.cards.toLocaleString()} ${all.cards === 1 ? "copy" : "copies"}${all.unpriced ? ` · ${all.unpriced.toLocaleString()} unpriced` : ''}`, 'hero') +
       stat('Recorded cost', all.costedCards ? E.money(all.cost, 2) : '—',
-        `${all.costedCards.toLocaleString()} of ${all.cards.toLocaleString()} copies`) +
+        `${all.costedCards.toLocaleString()} of ${all.cards.toLocaleString()} ${all.cards === 1 ? "copy" : "copies"}`) +
       stat('Gain / loss', all.comparableCards ? gain : '—',
         all.comparableCards
-          ? `${all.comparableCards.toLocaleString()} of ${all.cards.toLocaleString()} copies` +
+          ? `${all.comparableCards.toLocaleString()} of ${all.cards.toLocaleString()} ${all.cards === 1 ? "copy" : "copies"}` +
             (all.gainPct == null ? '' : ` · ${all.gainPct > 0 ? '+' : ''}${E.pct(all.gainPct, 1)}`)
           : 'Needs cost and value', all.gain > 0 ? 'collection-up' : all.gain < 0 ? 'collection-down' : '') +
       stat('Trade estimate', E.money(tradeAtRate, 2), 'At your binder trade rates');
 
     renderCollectionHistory(placed);
-    renderCollectionProgress();
     renderTransactions();
     renderAddGrid();
     renderScoreboard();
@@ -2516,8 +2515,8 @@
     const hint = $('#op-cost-hint');
     if (hint) {
       hint.textContent = live
-        ? `market is ${E.money(live)}/box` + (boxes > 1 ? ` · ${E.money(live * boxes)} for ${boxes}` : '')
-        : 'no live box price for this set';
+        ? `Market · ${E.money(live)}/box` + (boxes > 1 ? ` · ${E.money(live * boxes)} for ${boxes}` : '')
+        : 'No live box price';
     }
   }
 
@@ -2546,13 +2545,12 @@
     if (!sb.rows.length) {
       $('#score-sub').textContent = '';
       body.innerHTML = `<div class="small muted">
-        Log a box you opened and mark its pulls, and this will tell you whether ripping has
-        actually beaten buying singles — using what you really paid, not a model.</div>`;
+        Log a box and mark its pulls to compare their value with what you paid.</div>`;
       return;
     }
 
     const t = sb.total;
-    $('#score-sub').innerHTML = `${t.boxes} boxes · ${E.money(t.spent)} spent`;
+    $('#score-sub').innerHTML = `${t.boxes} ${t.boxes === 1 ? "box" : "boxes"} · ${E.money(t.spent)} spent`;
 
     // Spent money but logged nothing yet is unfinished bookkeeping, not a 100%
     // loss. Showing −100% here would be technically true and completely wrong.
@@ -2560,9 +2558,9 @@
 
     body.innerHTML = `
       <div class="grid g-4" style="gap:10px;margin-bottom:14px">
-        ${stat('Spent on sealed', E.money(t.spent), `${t.boxes} boxes`)}
+        ${stat('Spent on sealed', E.money(t.spent), `${t.boxes} ${t.boxes === 1 ? "box" : "boxes"}`)}
         ${stat('Pulled', pending ? '—' : E.money(t.pulledValue),
-               pending ? 'nothing logged yet' : `${t.pulledCards} cards logged`)}
+               pending ? 'nothing logged yet' : `${t.pulledCards} ${t.pulledCards === 1 ? "card" : "cards"} logged`)}
         ${pending
           ? stat('Net', '—', 'log your pulls to see this', 'hero')
           : stat('Net', (t.net >= 0 ? '+' : '−') + E.money(Math.abs(t.net)),
@@ -2586,8 +2584,7 @@
         </tbody></table>
       </div>
       <div class="small muted" style="margin-top:10px">
-        Only cards marked <b>pulled</b> count as winnings — singles you bought are not luck.
-        Set a row to <b>bought</b> in the Cards table below to exclude it.
+        Only cards marked <b>pulled</b> count. Change this in Edit holdings.
       </div>`;
   }
 
@@ -3753,24 +3750,6 @@
     return OQ_COMPLETION.build(S.cards, C.livePlaced(S.items, S.cols), item => S.byKey[item.key], C.qtyOf, NAV.groupKey);
   }
 
-  function completionMarkup(progress, group) {
-    const coverage = OQ_COMPLETION.coverage(group, S.catalogFeed);
-    if (!progress?.total) return `<span class="completion-unavailable">${esc(coverage)}</span>`;
-    return `<span class="completion-count"><strong>${progress.owned.toLocaleString()} of ${progress.total.toLocaleString()} owned</strong><span>${progress.percent}%</span></span>
-      <progress class="completion-bar" value="${progress.owned}" max="${progress.total}" aria-label="${progress.owned} of ${progress.total} loaded card listings owned"></progress>
-      ${coverage === "Loaded catalog listings" ? "" : `<small class="completion-coverage">${esc(coverage)}</small>`}`;
-  }
-
-  function renderCollectionProgress() {
-    const snapshot = completionSnapshot(), all = snapshot.all;
-    $('#col-progress-summary').textContent = all.total ? `${all.owned.toLocaleString()} of ${all.total.toLocaleString()} loaded card listings owned` : 'Card catalog unavailable';
-    const category = $('#col-progress-category').value;
-    const rows = NAV.libraryRows(S.cards, S.catalogGroups, S.products).filter(row => row.category === category);
-    $('#col-progress-list').innerHTML = rows.map(row => `<button type="button" class="collection-progress-row" data-progress-group="${esc(row.key)}"${row.cardCount || row.productCount ? '' : ' disabled'}>
-      <span><strong>${esc(row.code)}</strong><span>${esc(row.name)}</span></span>
-      <span class="completion-metric">${completionMarkup(snapshot.groups.get(row.key), row)}</span><span aria-hidden="true">›</span></button>`).join('') || '<p class="small muted">No loaded sets in this category.</p>';
-  }
-
   const transactionLabels = { buy: 'Purchase', sell: 'Sale', trade: 'Trade' };
   let transactionEditing = null, transactionUndo = null, transactionReturn = null;
   const transactionTime = row => Math.max(Date.now(), (row?.updatedAt || 0) + 1);
@@ -3906,7 +3885,6 @@
 
   function renderLibrary() {
     const rows = NAV.libraryRows(S.cards, S.catalogGroups, S.products);
-    const progress = completionSnapshot();
     const category = NAV.categories.includes(S.libraryCategory) ? S.libraryCategory : 'Main';
     $$('#library-categories button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.category === category)));
     const shown = rows.filter(row => row.category === category);
@@ -3917,13 +3895,12 @@
       return `<button class="library-row" type="button" data-library-group="${esc(row.key)}"${row.cardCount || row.productCount ? '' : ' disabled'}>
         <span class="library-code" aria-hidden="true">${esc(row.code)}</span>
         <span class="library-row-body"><strong>${esc(row.name)}</strong>
-        <small>${row.failed || !row.cardCount ? counts : ""}${row.productCount ? `${row.failed || !row.cardCount ? " · " : ""}${row.productCount} sealed` : ''}${esc(status)}${!row.failed && !row.cardCount && row.productCount ? ' · Sealed products only' : ''}</small>
-        <span class="library-completion">${completionMarkup(progress.groups.get(row.key), row)}</span></span>
+        <small>${counts}${row.productCount ? ` · ${row.productCount} sealed` : ""}${esc(status)}${!row.failed && !row.cardCount && row.productCount ? " · Sealed products only" : ""}</small></span>
         <span class="library-chevron" aria-hidden="true">${row.cardCount || row.productCount ? '›' : '—'}</span></button>`;
     }).join('') || '<p class="library-empty">No sets in this category are available in the loaded catalog.</p>';
-    $('#library-note').textContent = 'Progress counts each artwork once across binders. ' + (rows.some(row => row.saved)
+    $('#library-note').textContent = (rows.some(row => row.saved)
       ? 'Saved groupings are shown while exact catalog groups refresh. Your cards and collection remain available in Search.'
-      : S.catalogFeed?.partial ? 'Some sets could not refresh. Saved listings are marked; unavailable groups are not counted as complete.'
+      : S.catalogFeed?.partial ? 'Some sets could not refresh. Saved listings are marked.'
       : S.catalogFeed?.stale ? 'Using saved catalog data. Refresh is currently unavailable.' : '');
   }
 
@@ -3992,7 +3969,7 @@
       <span class="catalog-tile-number">${esc(NAV.printedNumber(card) || (card.rarity==='DON' ? 'DON!!':'No printed number'))}</span><strong>${esc(row.title)}</strong>
       ${showSource ? `<span class="browse-source">${esc(row.sourceCode || card.originSet || card.set_id)}</span>`:''}
       ${textOnly ? '<span class="browse-text-match">Rules / attribute match</span>':''}
-      ${copies == null ? '' : `<span class="browse-owned${copies ? ' is-owned' : ''}">${copies ? `Owned · ${copies} ${copies === 1 ? 'copy' : 'copies'}` : 'Missing'}</span>`}
+      ${copies ? `<span class="browse-owned is-owned">Owned · ${copies} ${copies === 1 ? "copy" : "copies"}</span>` : ''}
       <span class="catalog-tile-price">${card.market_price>0 ? E.money(card.market_price):'Unpriced'}</span></span></button>
       ${lastSoldReference(card, card.printing)}
       <div class="catalog-watch-actions">${[...new Set([card.printing, card.alt_printing?.printing].filter(finish => finish != null))].map(finish => watchButtonMarkup(card, finish)).join('')}</div></article>`;
@@ -4026,7 +4003,6 @@
     $('#set-code').textContent=row?.code || '';
     $('#shell-title').textContent=row?.code || 'Set';
     $('#set-note').textContent=row?.failed ? 'Refresh unavailable. Showing saved listings.' : row?.saved ? 'Saved grouping; exact catalog metadata is unavailable.' : '';
-    $('#set-completion').innerHTML = `<div class="completion-metric">${completionMarkup(completionSnapshot().groups.get(state.key), row)}</div><p class="completion-note">Each artwork counts once across binders.</p>`;
     const cards=(S.catalogIndex || []).filter(row=>NAV.matchesGroup(row.card,state.key || ''));
     const products=S.products.filter(product=>NAV.matchesGroup(product,state.key || ''));
     $('#set-cards-count').textContent='('+cards.length+')';$('#set-sealed-count').textContent='('+products.length+')';
@@ -4995,10 +4971,7 @@
       const button = event.target.closest('[data-card-section]');
       if (button) showCardSection(button.dataset.cardSection);
     });
-    const compact = matchMedia('(max-width: 1050px)');
-    const syncFilters = () => { $('.catalog-filters').open = !compact.matches; };
-    syncFilters();
-    compact.addEventListener('change', syncFilters);
+
     const reset = () => {
       catalogLimit = CATALOG_PAGE;
       renderCatalogResults();saveRouteEntry();
@@ -5089,14 +5062,77 @@
       oqCategory:S.libraryCategory,oqScroll:window.scrollY || 0};
   }
 
+  function wireSlidePanels() {
+    let current = null;
+    function closePanel() {
+      const panel = current;
+      current = null;
+      panel.close();
+    }
+    function pushPanel(panel) {
+      window.history.pushState({ ...routeSnapshot(), oqPanel: panel.id }, '', location.href);
+    }
+    function showPanel(panel) {
+      current = panel;
+      panel.showModal();
+      $('.panel-b', panel).scrollTop = 0;
+      panel.dispatchEvent(new Event('panelopen'));
+    }
+    for (const trigger of $$('[data-panel]')) {
+      const panel = document.getElementById(trigger.dataset.panel);
+      trigger.addEventListener('click', () => {
+        if (current || !panel) return;
+        saveRouteEntry();
+        pushPanel(panel);
+        showPanel(panel);
+      });
+    }
+    for (const panel of $$('.slide-panel')) {
+      for (const button of $$('[data-panel-close]', panel)) {
+        button.addEventListener('click', () => panel.close());
+      }
+      panel.addEventListener('close', () => {
+        if (current === panel && !panel.open) {
+          // Escape, Android native dialog dismissal or the panel Back button.
+          if (window.history.state?.oqPanel) window.history.back();
+          else current = null;
+        }
+      });
+    }
+    window.addEventListener('popstate', event => {
+      if (!current) {
+        // Forward reopens a panel over the live page, retaining its filters.
+        if (!event.state?.oqPanel || event.state.oqRoute !== S.tab) return;
+        const panel = document.getElementById(event.state.oqPanel);
+        if (!panel?.matches('.slide-panel') || panel.closest('.view')?.dataset.view !== S.tab) return;
+        event.stopImmediatePropagation();
+        showPanel(panel);
+        return;
+      }
+      event.stopImmediatePropagation();
+      // Back may arrive through browser history before native dialog dismissal.
+      const nested = [$('#artwork-dialog'), $('#transaction-dialog'), $('#catalog-dialog')].find(el => el?.open);
+      if (nested) {
+        nested.close();
+        pushPanel(current);
+        return;
+      }
+      closePanel();
+      saveRouteEntry(); // Keep filters changed inside the panel.
+    }, true);
+  }
+
   function saveRouteEntry() {
     if (['catalog','set'].includes(S.tab)) readBrowseControls(S.tab==='set' ? 'set':'catalog',S.tab==='set' ? S.setBrowse:S.searchBrowse);
     S.routeScroll[S.tab]=window.scrollY || 0;
+    if (window.history?.state?.oqPanel) return;
     if (window.history?.state?.oqRoute && !(window.history.state.oqScanDetail && $('#scan-dialog').open)) window.history.replaceState(routeSnapshot(),'',location.href);
   }
 
   function switchTab(tab, remember = true) {
     tab = Object.hasOwn(NAV.routes, tab) ? tab : 'library';
+    const leavingPanel = window.history?.state?.oqPanel;
+    if (leavingPanel) $('.slide-panel[open]')?.close();
     if (remember) saveRouteEntry();
     const previous=S.tab;
     S.tab = tab;
@@ -5114,7 +5150,7 @@
     back.setAttribute('aria-label', 'Back to ' + NAV.routes[destination]);
     const history=window.history;
     if (history && (!history.state?.oqRoute || remember && (previous!==tab || tab==='set'))) {
-      const method=history.state?.oqRoute ? 'pushState':'replaceState';
+      const method=history.state?.oqRoute && !leavingPanel ? 'pushState':'replaceState';
       history[method]({...routeSnapshot(),oqScroll:S.routeScroll[tab] || 0},'',location.href);
     }
     renderActive();wireCollapsibles();
@@ -5207,6 +5243,7 @@
 
   function wire() {
     wireSelectLabels();
+    wireSlidePanels(); // Handle modal Back before restoring the previous page.
     const tabs = $$('#tabs button');
     tabs.forEach(button => { if (button.dataset.tab) button.addEventListener('click', () => switchTab(button.dataset.tab)); });
     on('#nav-search', 'click', openCatalogSearch);
@@ -5231,7 +5268,7 @@
     window.addEventListener('popstate', event => {
       const entry=event.state || {};
       // Forward navigation cannot recreate a dismissed camera session.
-      if (entry.oqScanDetail) window.history.replaceState({ ...entry, oqScanDetail: false }, '', location.href);
+      if (entry.oqScanDetail || entry.oqPanel) window.history.replaceState({ ...entry, oqScanDetail: false, oqPanel: null }, '', location.href);
       S.catalogReturn=entry.oqReturn || 'library';
       if (entry.oqSet) S.setBrowse={...entry.oqSet};
       if (entry.oqSearch) S.searchBrowse={...entry.oqSearch};
@@ -5321,19 +5358,7 @@
     on('#col-search-catalog', 'click', () => {
       openCatalogSearch();
     });
-    on('.collection-history', 'toggle', event => {
-      if (event.target.open && matchMedia('(max-width: 700px)').matches) {
-        $('#col-history').scrollIntoView({ block: 'start' });
-      }
-    });
-    on('#col-progress-category', 'change', renderCollectionProgress);
-    on('#col-progress-list', 'click', event => {
-      const button = event.target.closest('[data-progress-group]');
-      if (button) openLibraryGroup(button.dataset.progressGroup);
-    });
-    on('.collection-add', 'toggle', e => {
-      if (e.currentTarget.open) renderAddGrid();
-    });
+    on('.collection-add', 'panelopen', renderAddGrid);
     on('#col-query', 'input', () => renderColTable(currentCol()));
     on('#col-sort', 'change', () => renderColTable(currentCol()));
     on('#col-sell', 'click', e => {
