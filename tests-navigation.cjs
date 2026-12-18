@@ -48,7 +48,8 @@ function routesHarness() {
   const start=app.indexOf('  function routeSnapshot('),end=app.indexOf('  function renderActive(',start);
   const open=app.slice(app.indexOf('  function openLibraryGroup('),app.indexOf('  function ensureCatalogIndex()'));
   const controls=app.slice(app.indexOf('  function readBrowseControls('),app.indexOf('  function renderCatalog()'));
-  const pop=app.slice(app.indexOf("    window.addEventListener('popstate'"),app.indexOf("    document.addEventListener('keydown'",app.indexOf("    window.addEventListener('popstate'")));
+  const popStart=app.indexOf("    window.addEventListener('popstate'",app.indexOf('  function wire()'));
+  const pop=app.slice(popStart,app.indexOf("    document.addEventListener('keydown'",popStart));
   vm.runInContext('let catalogLimit=48;\n'+app.slice(start,end)+'\n'+controls+'\n'+open+'\n'+pop+'\nthis.api={switchTab,openLibraryGroup,openCatalogSearch};',context);
   return { ...context.api,S:state,$,tabs,views,history,entries,renders,scrolls,pop:entry=>{history.state=entry;listeners.popstate({state:entry});},context };
 }
@@ -134,7 +135,7 @@ test('library renders failed metadata as unavailable and sealed-only groups with
   const context=vm.createContext({NAV,S,$,$$:()=>[],esc:v=>String(v??''),completionSnapshot:()=>({groups:new Map()}),
     completionMarkup:()=>'<span>No loaded card listings</span>'});
   vm.runInContext(app.slice(app.indexOf('  function renderLibrary('),app.indexOf('  function openLibraryGroup('))+'\nthis.render=renderLibrary;',context);context.render();
-  assert.match($('#library-list').innerHTML,/Card listings unavailable/);assert.match($('#library-list').innerHTML,/1 sealed listings/);assert.match($('#library-list').innerHTML,/Sealed products only/);
+  assert.match($('#library-list').innerHTML,/Card listings unavailable/);assert.match($('#library-list').innerHTML,/1 sealed\b/);assert.match($('#library-list').innerHTML,/Sealed products only/);
   assert.match($('#library-list').innerHTML,/data-library-group="group:sealed">/);
   assert.doesNotMatch($('#library-list').innerHTML,/0%|0\/0|Released|release date/);
 });

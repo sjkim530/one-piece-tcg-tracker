@@ -16,7 +16,8 @@ function harness({ ready = true, noMatch = false, deferMatch = false, detectionF
       style: {}, dataset: {}, readyState: 2, currentTime: 0, videoWidth: 1080, videoHeight: 1920,
       classList: { toggle() {} }, addEventListener(type, fn) { (handlers[type] ||= []).push(fn); },
       async emit(type, event = {}) { for (const fn of handlers[type] || []) await fn(event); },
-      getContext: () => ({ drawImage() {} }), focus() {}, replaceChildren() {},
+      getContext: () => ({ drawImage() {} }), focus() {}, after() {}, replaceChildren() { this.innerHTML = ''; },
+      click() { this.emit('click'); },
       showModal() { this.open = true; }, close() { this.open = false; }, play: () => Promise.resolve() };
   }
   const $ = selector => { if (!nodes.has(selector)) nodes.set(selector, element()); return nodes.get(selector); };
@@ -55,7 +56,12 @@ function harness({ ready = true, noMatch = false, deferMatch = false, detectionF
         return result(); }
     }, S: { cards }, E: { cardKey: card => card.id, rarityBadge: card => ({ label: 'Rare', star: !!card.star }) },
     C: { cardTitle: value => value }, esc: value => value, cardArt: () => '' });
-  vm.runInContext(code + '\nwireCardScan();', context);
+  context.S.byKey = Object.fromEntries(cards.map(c => [c.id, c]));
+  context.openCatalogCard = () => $('#catalog-dialog').showModal();
+  context.location = { href: '/' };
+  window.history = { state: { oqRoute: 'library' }, pushState(state) { this.state = state; },
+    back() { this.state = { oqRoute: 'library' }; window.emit('popstate', { stopImmediatePropagation() {} }); } };
+  const scanNext = vm.runInContext(code + '\nwireCardScan();', context);
   async function flush() { for (let i = 0; i < 25; i++) await Promise.resolve(); }
   async function tick(ms = 480, advancing = true) {
     now += ms; if (advancing) $('#scan-video').currentTime += ms / 1000;
@@ -64,11 +70,48 @@ function harness({ ready = true, noMatch = false, deferMatch = false, detectionF
   async function open() {
     await $('#scan-open').emit('click'); const request = $('#scan-camera').emit('click'); permission(stream); await request; await flush();
   }
-  return { $, document, window, open, tick, flush, frames, resolvePermission: () => permission(stream),
+  return { $, document, window, open, tick, flush, frames, scanNext, resolvePermission: () => permission(stream),
     finishMatch: async () => { pendingMatch(); await flush(); },
     finishText: async () => { pendingText(); await flush(); },
     counts: () => ({ stops, analyses, matches, ocr }) };
 }
+
+test('Back preserves matches and scroll, then scan next starts a clean camera session', async () => {
+  const h = harness(); await h.open(); await h.tick();
+  const results = h.$('#scan-results'), content = h.$('.scan-content'), details = h.$('#catalog-dialog');
+  const previous = results.innerHTML;
+  assert.match(previous, /alternate/);
+  const select = () => results.emit('click', { target: { closest: () => ({ dataset: { key: 'alternate' }, isConnected: true, focus() {} }) } });
+  for (const back of ['browser', 'button']) {
+    content.scrollTop = 360;
+    await select(); assert.equal(details.open, true); content.scrollTop = 0;
+    assert.equal(h.window.history.state.oqScanDetail, true);
+    if (back === 'browser') {
+      for (const id of ['#artwork-dialog', '#transaction-dialog']) {
+        const overlay = h.$(id);
+        overlay.showModal();
+        h.window.history.back();
+        assert.equal(overlay.open, false);
+        assert.equal(details.open, true);
+        assert.equal(h.window.history.state.oqScanDetail, true);
+      }
+      h.window.history.back();
+    }
+    else await h.$('#scan-back').emit('click');
+    await details.emit('close');
+    assert.equal(details.open, false);
+    assert.equal(h.$('#scan-dialog').open, true);
+    assert.equal(content.scrollTop, 360);
+    assert.equal(results.innerHTML, previous);
+  }
+  await select(); h.scanNext(2); await details.emit('close');
+  h.resolvePermission(); await h.flush();
+  assert.equal(results.innerHTML, '');
+  assert.equal(h.$('#scan-controls').hidden, false);
+  assert.match(h.$('#scan-title').textContent, /Added 2/);
+  await h.$('#scan-close').emit('click');
+  assert.equal(h.counts().stops, 2);
+});
 
 test('quality triggers a captured photo before recognition, without any OCR prerequisite', async () => {
   const h = harness({ deferMatch: true }); await h.open(); await h.tick();

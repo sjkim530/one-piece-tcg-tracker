@@ -399,23 +399,28 @@ const OQ_HISTORY = (() => {
       <div class="history-display">
         <div class="history-mode" role="group" aria-label="Chart value display">
           <button type="button" data-mode="price" aria-pressed="true">${options.currencyLabel || 'Price'}</button>
-          <button type="button" data-mode="percent" aria-pressed="false">% change</button>
+          <button type="button" data-mode="percent" aria-label="Percent change" aria-pressed="false">%</button>
         </div>
         <label class="history-median-toggle"><input type="checkbox"> 7-day median</label>
       </div>
       <div class="history-point" role="status" aria-live="polite" aria-atomic="true" hidden></div>
       <canvas class="history-chart" tabindex="0" role="img" aria-label="${options.title}" hidden></canvas>
       <div class="history-dates small muted" aria-hidden="true" hidden><span></span><span></span></div>
-      <p class="history-hint small muted" hidden>Tap or drag sideways to inspect. Keyboard: ← →, Home, End.</p>
-      <p class="history-legend small muted" hidden></p>
       <div class="history-stats" hidden></div>
-      <section class="history-comparison" aria-label="Historical price comparisons" hidden></section>
-      <p class="history-trend small" hidden></p>`;
+      <p class="history-week small" hidden></p>
+      <details class="history-more" hidden>
+        <summary>Compare periods &amp; chart details</summary>
+        <section class="history-comparison" aria-label="Historical price comparisons" hidden></section>
+        <p class="history-trend small" hidden></p>
+        <p class="history-hint small muted" hidden>Tap or drag sideways to inspect. Keyboard: ← →, Home, End.</p>
+        <p class="history-legend small muted" hidden></p>
+      </details>`;
     container.replaceChildren(root);
     const status = root.querySelector('.history-status'), canvas = root.querySelector('canvas');
     const dates = root.querySelector('.history-dates'), stats = root.querySelector('.history-stats');
     const pointLabel = root.querySelector('.history-point'), comparison = root.querySelector('.history-comparison');
     const trendLabel = root.querySelector('.history-trend'), hint = root.querySelector('.history-hint');
+    const week = root.querySelector('.history-week'), more = root.querySelector('.history-more');
     const legend = root.querySelector('.history-legend'), medianToggle = root.querySelector('input');
     const rangeButtons = [...root.querySelectorAll('[data-range]')], modeButtons = [...root.querySelectorAll('[data-mode]')];
     let range = '6M', mode = 'price';
@@ -437,14 +442,14 @@ const OQ_HISTORY = (() => {
         if (quote) {
           const date = document.createElement('span'), price = document.createElement('strong'), extra = document.createElement('span');
           date.textContent = dateLabel(quote[0]); price.textContent = options.label + ' ' + dollars(quote[1]); extra.className = 'small muted';
-          const change = points[0][1] > 0 ? percent(quote[1] / points[0][1] - 1) + ' vs. range start' : 'Percentage unavailable: range starts at zero';
+          const change = points[0][1] > 0 ? percent(quote[1] / points[0][1] - 1) + ' from start' : 'No % from zero';
           extra.textContent = change + (quote[2] == null ? '' : ' · Lowest listing ' + dollars(quote[2]));
           pointLabel.append(date, price, extra);
         }
         redraw();
       }
       function renderComparisons() {
-        comparison.replaceChildren(); comparison.hidden = trendLabel.hidden = !fullPoints.length;
+        comparison.replaceChildren(); more.hidden = comparison.hidden = trendLabel.hidden = week.hidden = !fullPoints.length;
         if (!fullPoints.length) return;
         const heading = document.createElement('h4'), note = document.createElement('p'), grid = document.createElement('div');
         heading.textContent = 'Historical comparisons'; note.className = 'small muted';
@@ -459,6 +464,8 @@ const OQ_HISTORY = (() => {
         }
         comparison.append(heading, note, grid);
         const trend = weeklyTrend(fullPoints), counts = trend.current.count + '/7 recent quotes; ' + trend.prior.count + '/7 prior quotes.';
+        week.textContent = trend.change == null ? 'Weekly trend unavailable' :
+          '7-day median ' + dollars(trend.current.median) + ' · ' + percent(trend.change) + ' vs prior week';
         trendLabel.textContent = trend.change == null
           ? 'Weekly median comparison unavailable. Each seven-day window needs at least four recorded quotes and a positive prior median. ' + counts
           : '7-day median ' + percent(trend.change) + ' vs. the prior seven days (' + dollars(trend.current.median) + ' vs. ' + dollars(trend.prior.median) + '). ' + counts + ' Describes ' + (options.trendDescription || 'recorded prices') + '; not a forecast.';
@@ -488,16 +495,16 @@ const OQ_HISTORY = (() => {
         const age = Math.floor(Date.now() / DAY) - latest[0];
         const bounds = rangeBounds(range), expected = bounds.end - (bounds.start ?? first[0]) + 1;
         status.textContent = [
-          'Latest recorded ' + dateLabel(latest[0]) + (age > 3 ? ' · Stale: ' + age + ' days old' : ''),
-          points.length + '/' + expected + ' dates recorded in this UTC range · Observed ' + dateLabel(first[0]) + ' – ' + dateLabel(last[0]),
-          missing ? missing + ' missing dates within coverage.' : 'No gaps within coverage.', ...notes
-        ].join(' · ');
+          points.length + '/' + expected + ' days recorded',
+          age > 3 ? 'Stale: ' + age + ' days old' : '',
+          missing ? missing + ' missing within coverage' : '', ...notes
+        ].filter(Boolean).join(' · ');
         dates.firstElementChild.textContent = dateLabel(first[0]); dates.lastElementChild.textContent = first === last ? '' : dateLabel(last[0]);
-        stats.innerHTML = [['Range last', dollars(last[1])], ['Range low', dollars(low)], ['Range high', dollars(high)],
-          ['Range change', change == null ? '—' : percent(change)]].map(([label, value]) => '<div><span>' + label + '</span><strong>' + value + '</strong></div>').join('');
+        stats.innerHTML = [['Latest', dollars(last[1])], ['Low', dollars(low)], ['High', dollars(high)],
+          ['Change', change == null ? '—' : percent(change)]].map(([label, value]) => '<div><span>' + label + '</span><strong>' + value + '</strong></div>').join('');
         legend.textContent = 'Solid: observed ' + options.label.toLowerCase() + (medianToggle.checked ? ' · Dashed: rolling 7-day median (at least 4 quotes)' : '') +
           (mode === 'percent' ? ' · 0% = first recorded price in this range: ' + dollars(first[1]) + ' on ' + dateLabel(first[0]) + '.' : ' · Missing dates stay disconnected.') +
-          ' Range change compares the first and last observed dates, not a full-period return.';
+          ' Change compares the first and last observed dates in this UTC range.';
         canvas.setAttribute('aria-label', options.label + ' chart, ' + dateLabel(first[0]) + ' to ' + dateLabel(last[0]) + '. Low ' + dollars(low) + ', high ' + dollars(high) + '. Use Left, Right, Home or End to inspect recorded dates.');
         select(reset || selectedDay == null ? points.length - 1 : nearestIndex(points, selectedDay));
       }
@@ -532,6 +539,9 @@ const OQ_HISTORY = (() => {
       });
       rangeButtons.forEach(button => button.addEventListener('click', () => {
         range = button.dataset.range; rangeButtons.forEach(item => item.setAttribute('aria-pressed', String(item === button))); render();
+        if (window.matchMedia?.('(max-width: 700px)').matches) {
+          root.scrollIntoView({ block: 'start' });
+        }
       }));
       modeButtons.forEach(button => button.addEventListener('click', () => { mode = button.dataset.mode; render(); }));
       medianToggle.addEventListener('change', () => render());

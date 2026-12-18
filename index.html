@@ -41,7 +41,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="icons/jolly-roger-apple-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/jolly-roger-192.png">
 
-<link rel="stylesheet" href="styles.css?v=4.8.0">
+<link rel="stylesheet" href="styles.css?v=4.9.0">
 </head>
 <body class="v4-shell" data-page="library">
 
@@ -52,16 +52,16 @@
       <span class="brand-txt"><strong>Grand Line Vault</strong><span>One Piece TCG</span></span>
     </button>
     <div class="shell-toolbar">
-      <button id="shell-back" class="shell-icon" type="button" aria-label="Back to Sets" hidden><span aria-hidden="true">‹</span></button>
+      <button id="shell-back" class="shell-icon" type="button" aria-label="Back to Sets" hidden><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
       <span id="shell-title">Sets</span>
-      <button id="nav-search" class="shell-icon" type="button" aria-label="Search cards"><span aria-hidden="true">⌕</span></button>
+      <button id="nav-search" class="shell-icon" type="button" aria-label="Search cards"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg></button>
     </div>
     <nav class="tabs primary-nav" id="tabs" aria-label="Primary navigation">
-      <button id="tab-library" type="button" data-tab="library" aria-current="page"><i aria-hidden="true">▧</i><span>Sets</span></button>
-      <button id="tab-collection" type="button" data-tab="collection"><i aria-hidden="true">▤</i><span>Collection</span></button>
-      <button id="nav-scan" type="button" data-action="scan"><i aria-hidden="true">▣</i><span>Scan</span></button>
-      <button id="tab-signals" type="button" data-tab="signals"><i aria-hidden="true">↗</i><span>Market</span></button>
-      <button id="tab-more" type="button" data-tab="more" aria-describedby="nav-watch-unread-description"><i aria-hidden="true">•••</i><span>More</span><span id="nav-watch-unread" class="nav-alert-badge" aria-hidden="true" hidden></span></button>
+      <button id="tab-library" type="button" data-tab="library" aria-current="page"><i aria-hidden="true"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg></i><span>Sets</span></button>
+      <button id="tab-collection" type="button" data-tab="collection"><i aria-hidden="true"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 3v18m5-13h4m-4 4h3"/></svg></i><span>Collection</span></button>
+      <button id="nav-scan" type="button" data-action="scan"><i aria-hidden="true"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8V6q0-3 3-3h2m8 0h2q3 0 3 3v2m0 8v2q0 3-3 3h-2M8 21H6q-3 0-3-3v-2M2 12h20"/><rect x="8" y="6.5" width="8" height="11" rx="1.5"/></svg></i><span>Scan</span></button>
+      <button id="tab-signals" type="button" data-tab="signals"><i aria-hidden="true"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v16h18M6 15l5-6 4 3 6-7m-5 0h5v5"/></svg></i><span>Market</span></button>
+      <button id="tab-more" type="button" data-tab="more" aria-describedby="nav-watch-unread-description"><i aria-hidden="true"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></g></svg></i><span>More</span><span id="nav-watch-unread" class="nav-alert-badge" aria-hidden="true" hidden></span></button>
     </nav>
     <span id="nav-watch-unread-description" class="visually-hidden"></span>
     <div class="sync-chip" id="backup-chip" title="Collection backup"></div>
@@ -96,7 +96,7 @@
     <p id="collection-storage-status" class="storage-migration-status" role="status" hidden></p>
 
     <section class="view set-library" id="view-library" data-view="library" aria-labelledby="library-title">
-      <div class="library-heading"><p>ONE PIECE CARD GAME</p><h1 id="library-title">Sets</h1><span>Browse the English catalog.</span></div>
+      <div class="library-heading"><h1 id="library-title">Sets</h1></div>
       <div class="library-categories" id="library-categories" role="group" aria-label="Set category">
         <button type="button" data-category="Main" aria-pressed="true">Main</button>
         <button type="button" data-category="Promo" aria-pressed="false">Promo</button>
@@ -142,12 +142,12 @@
     </section>
 
     <section class="view catalog browse-view hidden" id="view-catalog" role="tabpanel" data-view="catalog" aria-label="Card Search">
-      <div class="browse-heading"><h1 id="catalog-title">Search</h1><p>Find a card across the English catalog.</p></div>
+      <div class="browse-heading"><h1 id="catalog-title">Search</h1></div>
       <div class="search-tools">
-        <label class="catalog-search"><span class="visually-hidden">Search by card name or number</span><input id="catalog-query" type="search" placeholder="Card name or number" autocomplete="off" spellcheck="false"></label>
+        <label class="catalog-search"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg><span class="visually-hidden">Search by card name or number</span><input id="catalog-query" type="search" placeholder="Card name or number" autocomplete="off" spellcheck="false"></label>
         <button class="btn scan-launch" id="scan-open" type="button">Scan card</button>
       </div>
-      <label class="text-search-option"><input type="checkbox" id="catalog-text"> Also search rules text and card attributes</label>
+      <label class="text-search-option"><input type="checkbox" id="catalog-text"> Include rules and attributes</label>
       <div class="catalog-browser">
       <details class="catalog-filters" open>
         <summary>Filters <span id="catalog-filter-count"></span></summary>
@@ -179,7 +179,7 @@
 
     <dialog class="catalog-dialog" id="scan-dialog" aria-labelledby="scan-title">
       <header class="scan-header">
-        <h2 id="scan-title">Scan Card</h2>
+        <h2 id="scan-title" aria-live="polite">Scan Card</h2>
         <button class="btn dialog-close" id="scan-close" type="button" aria-label="Close scanner" autofocus><span aria-hidden="true">×</span></button>
       </header>
       <div class="scan-content">
@@ -189,7 +189,7 @@
           <canvas id="scan-shot" aria-label="Captured card photo" hidden></canvas>
         </div>
         <div id="scan-entry">
-          <p class="small muted scan-privacy">Show one whole card anywhere in the camera view. Photos are scanned on your device and discarded. Confirm the exact artwork from the matches.</p>
+          <p class="small muted scan-privacy">Show the full card. Photos stay on this device and are discarded.</p>
           <p id="scan-status" class="small" role="status" tabindex="-1"></p>
           <form id="scan-lookup" class="scan-lookup">
             <label class="fld"><span>Card number</span><input id="scan-number" type="text" placeholder="OP01-120" autocomplete="off" autocapitalize="characters" enterkeyhint="search" spellcheck="false" required></label>
@@ -214,7 +214,8 @@
     </dialog>
     <dialog class="catalog-dialog" id="catalog-dialog" aria-labelledby="catalog-card-title">
       <header class="catalog-dialog-top">
-        <span>Card details</span>
+        <span id="catalog-heading">Card details</span>
+        <button class="btn ghost" id="scan-back" type="button" hidden>← Matches</button>
         <button class="btn dialog-close" id="catalog-close" type="button" aria-label="Close card details" autofocus><span aria-hidden="true">×</span></button>
       </header>
       <div class="catalog-dialog-body">
@@ -224,7 +225,7 @@
       <div id="catalog-card"></div>
       <section id="catalog-prices" aria-label="Current TCGplayer prices"></section>
       <section class="catalog-market-summary" aria-label="Market signal" aria-live="polite" aria-atomic="true">
-        <div class="catalog-signal-heading"><h3>Market signal</h3><strong class="market-call" id="catalog-call" data-call="Loading">Loading</strong></div>
+        <div class="catalog-signal-heading"><h3>Market signal</h3><strong class="market-call" id="catalog-call" data-call="Loading">Loading</strong><button type="button" id="catalog-chart-jump" aria-controls="catalog-history">View chart ↓</button></div>
         <p id="catalog-reason">Checking this finish’s Market Price history…</p>
         <p class="small muted" id="catalog-analysis-date"></p>
       </section>
@@ -233,6 +234,7 @@
         <label class="fld"><span>Quantity</span><input id="catalog-quantity" type="number" value="1" min="1" max="9999" step="1" required></label>
         <label class="fld" id="catalog-finish-field" hidden><span>Finish</span><select id="catalog-finish"></select></label>
         <button class="btn primary" type="submit" aria-describedby="catalog-ownership">Add to Collection</button>
+        <button class="btn primary" id="scan-add-next" type="submit" hidden>Add &amp; scan next</button>
         <p class="small" id="catalog-add-status" role="status" aria-live="polite" aria-atomic="true"></p>
       </form>
       <p class="small muted" id="catalog-ownership" role="status"></p>
@@ -246,7 +248,7 @@
         <button type="button" data-card-section="comps" aria-label="eBay sold comparisons" aria-pressed="false">eBay</button>
       </div>
       <div data-card-pane="market">
-      <section class="price-history" id="catalog-history" aria-label="Card price history"></section>
+      <section class="price-history" id="catalog-history" aria-label="Card price history" tabindex="-1"></section>
       <section class="price-history" id="catalog-market" aria-label="Card market analysis"></section>
       <p id="catalog-comp-evidence" class="small muted"></p>
       </div>
@@ -417,18 +419,18 @@
       <div id="stranded-report"></div>
       <div class="collection-overview">
       <div id="col-stats" class="collection-stats"></div>
-      <section class="panel collection-history" aria-label="Collection history">
+      <details class="panel collection-history"><summary>Value history</summary>
         <div class="panel-b">
           <div id="col-history"></div>
           <p class="small muted" id="col-history-coverage" role="status"></p>
         </div>
-      </section>
+      </details>
       </div>
 
       <details class="panel collection-progress" id="col-progress">
         <summary><strong>Set progress</strong><span id="col-progress-summary"></span></summary>
         <div class="panel-b">
-          <p class="completion-note">Across all live binders, including Trade / Sell. Alternate artworks are separate listings; finishes and copies count once. Progress covers loaded catalog listings, not an official checklist.</p>
+          <p class="completion-note">Counts each artwork once across all binders. Based on loaded listings.</p>
           <label class="fld"><span>Set category</span><select id="col-progress-category"><option>Main</option><option>Promo</option><option>Special</option><option>Starter</option></select></label>
           <div id="col-progress-list" class="collection-progress-list"></div>
         </div>
@@ -437,7 +439,7 @@
       <details class="panel collection-transactions" id="col-transactions">
         <summary><strong>Transactions</strong><span id="col-transactions-summary"></span></summary>
         <div class="panel-b">
-          <p class="completion-note">Your purchase, sale and trade log. Recording an entry changes history only; adjust card quantities in your binders separately.</p>
+          <p class="completion-note">History only. Edit binder quantities separately.</p>
           <div class="transaction-toolbar">
             <button class="btn" type="button" id="transaction-new">+ Log transaction</button>
             <label class="fld"><span>Type</span><select id="transaction-type-filter"><option value="">All transactions</option><option value="buy">Purchases</option><option value="sell">Sales</option><option value="trade">Trades</option></select></label>
@@ -546,8 +548,7 @@
           <span class="small muted" style="margin-left:auto" id="sets-sub"></span>
         </div>
         <div class="panel-b small">
-          Select a sealed call for box analysis or a set name for Rip vs Buy.
-          The sealed call starts with the lowest-listed box in the catalog. Box price and return use your opening-model settings.
+          Tap a signal for box analysis or a set for Rip vs Buy.
           <span id="sets-analysis-status" role="status"></span>
           <button class="btn small" id="sets-analysis-retry" type="button" hidden>Retry analysis</button>
           <label class="fld sets-sort-mobile"><span>Sort sets</span><select id="sets-sort"></select></label>
@@ -587,7 +588,7 @@
 
     <section class="view hidden market-dashboard" id="view-signals" role="tabpanel" data-view="signals" aria-labelledby="tab-signals">
       <div class="market-heading"><div><h1 id="sig-title">Market</h1>
-        <p>Find a signal. Follow the price.</p></div><span class="market-source-tag">TCGplayer · Raw near-mint</span></div>
+        </div><span class="market-source-tag">TCGplayer · Raw near-mint</span></div>
       <p id="sig-freshness" class="market-freshness"></p>
       <div class="market-scope" role="group" aria-label="Market scope">
         <button type="button" data-sig-scope="all" aria-pressed="true">All cards</button>
@@ -604,7 +605,7 @@
           <button type="button" data-sig-view="decliners" aria-pressed="false">Decliners</button>
         </div>
         <label class="fld market-period"><span>Price change</span><select id="sig-period">
-          <option value="7">7-day price change</option><option value="30" selected>30-day price change</option><option value="90">90-day price change</option>
+          <option value="7">7D</option><option value="30" selected>30D</option><option value="90">90D</option>
         </select></label>
       </div>
       <div class="market-search"><label class="fld"><span>Search cards</span><input type="search" id="sig-search" placeholder="Name, card number, set or finish"></label>
@@ -638,8 +639,8 @@
         <div class="watch-card-actions"><button class="btn" type="button" id="watch-refresh">Refresh</button><button class="btn primary" type="button" id="watch-search">Find cards</button></div>
       </div>
       <p id="watch-status" class="small muted" role="status"></p>
-      <p class="small muted">Market Price is a raw near-mint reference. Changes use exact recorded 7, 30 and 90-day baselines. Alerts are checked on open and refreshed quotes while the app is open.</p>
-      <details class="panel watch-alert-panel" open><summary id="watch-alert-summary">Recent alerts</summary><div class="panel-b">
+      <p class="small muted">Raw NM prices · Alerts update on open and refresh.</p>
+      <details class="panel watch-alert-panel"><summary id="watch-alert-summary">Recent alerts</summary><div class="panel-b">
         <div class="watch-alert-toolbar"><p class="small muted">Recent alerts stay on this device and are excluded from portable backups. Restoring a backup starts new alert baselines.</p><button class="btn ghost small" type="button" id="watch-alert-read-all">Mark all read</button></div>
         <p class="small" id="watch-alert-status" role="status"></p><div id="watch-alerts"></div>
       </div></details>
@@ -679,11 +680,7 @@
         </div>
         <div class="panel-b">
           <div class="note small" style="margin-bottom:14px">
-            Card data and prices come from TCGplayer via
-            <a href="https://tcgcsv.com/" target="_blank" rel="noopener">tcgcsv.com</a>, which
-            refuses browser requests, so a small Cloudflare Worker fetches on the app's behalf.
-            The hosted app uses Grand Line Vault’s Worker. Enter a URL to override
-            it for this browser, or leave the field blank to restore the default.
+            TCGplayer prices via <a href="https://tcgcsv.com/" target="_blank" rel="noopener">TCGCSV</a>. Leave the Worker URL blank to use the default.
           </div>
           <label class="fld">
             <span>Worker URL</span>
@@ -698,7 +695,7 @@
           <div class="last-sold-setup small">
             <strong>TCGplayer last sold</strong>
             <p id="last-sold-feed-status" role="status">Last-sold feed configuration has not been checked.</p>
-            <p>Create a free <a href="https://compsniper.com/tcgplayer-api" target="_blank" rel="noopener noreferrer">CompSniper account</a>. In Cloudflare, open this Worker → Settings → Variables and Secrets → Add → Secret, name it <code>COMPSNIPER_API_KEY</code>, paste the key and deploy. Keep the key on the server.</p>
+            <details><summary>Connection setup</summary>Create a free <a href="https://compsniper.com/tcgplayer-api" target="_blank" rel="noopener noreferrer">CompSniper account</a>. In Cloudflare, open this Worker → Settings → Variables and Secrets → Add → Secret, name it <code>COMPSNIPER_API_KEY</code>, paste the key and deploy. Keep the key on the server.</details>
             <p>Opening a card checks its exact finish and raw condition. References are cached for 24 hours; browsing lists makes no sales requests. The provider’s free allowance is limited.</p>
           </div>
         </div>
@@ -790,7 +787,7 @@ if ('serviceWorker' in navigator) {
 <script src="engine.js?v=2.13.0"></script>
 <script src="collection.js?v=3.7.5"></script>
 <script src="source.js?v=4.1.0"></script>
-<script src="price-history.js?v=4.3.0"></script>
+<script src="price-history.js?v=4.9.0"></script>
 <script src="last-sold.js?v=4.8.0"></script>
 <script src="market-analysis.js?v=3.16.0"></script>
 <script src="watchlist.js?v=4.6.0"></script>
@@ -799,8 +796,8 @@ if ('serviceWorker' in navigator) {
 <script src="scan-vision.js?v=3.9.0"></script>
 <script src="transactions.js?v=4.5.0"></script>
 <script src="backup.js?v=4.6.0"></script>
-<script src="navigation.js?v=4.1.0"></script>
+<script src="navigation.js?v=4.9.0"></script>
 <script src="collection-progress.js?v=4.5.0"></script>
-<script src="app.js?v=4.8.1"></script>
+<script src="app.js?v=4.9.0"></script>
 </body>
 </html>

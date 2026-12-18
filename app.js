@@ -6,7 +6,7 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '4.8.1';
+  const APP_VERSION = '4.9.0';
   const NAV = OQ_NAV;
   const lastSold = OQ_LAST_SOLD.create({ base: () => SRC.base() });
 
@@ -1750,7 +1750,7 @@
     'Buy Now': 'Buy',
     'Sell Now': 'Sell',
     Hold: 'Hold',
-    'Insufficient data': 'No clear signal'
+    'Insufficient data': 'No signal'
   };
   const scannerOrder = OQ_DASHBOARD.calls;
   let scannerLimit = scannerPage;
@@ -1957,8 +1957,8 @@
     retry.hidden = !(run?.error || run?.unavailable || run?.storageUnavailable);
     $('#sig-freshness').textContent = catalogDate();
     $('#sig-scope-note').textContent = state.scope === 'owned'
-      ? 'Owned product + finish, counted once. Prices and signals reference raw near-mint cards; graded and manual holding values are not used.'
-      : 'Each product and finish counts once. Prices and signals reference raw near-mint cards.';
+      ? 'Owned finishes · Raw NM prices only'
+      : 'All finishes · Raw NM prices';
     const activeFilters = ['group', 'rarity'].filter(key => state[key]).length + Number(Number.isFinite(state.min)) + Number(Number.isFinite(state.max));
     $('#sig-filter-count').textContent = activeFilters ? '(' + activeFilters + ' active)' : '';
     $$('[data-sig-scope]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.sigScope === state.scope)));
@@ -1987,10 +1987,10 @@
     }
     const checking = selected.base.filter(row => row.analysisPending).length;
     counts.innerHTML = scannerOrder.map(call => `<button type="button" class="market-count" data-call="${esc(call)}" aria-pressed="${call === state.call}" ${checking ? 'disabled' : ''}>
-      <span>${esc(signalLabels[call])}</span><strong>${checking ? '—' : selected.counts[call].toLocaleString()}</strong><small>${checking ? 'Checking recommendations' : call === state.call ? 'Selected · tap to clear' : 'View printings'}</small></button>`).join('');
-    $('#sig-count-note').textContent = 'Unique printings after scope, search and filters, before recommendation or mover view.' + (checking ? ` ${checking.toLocaleString()} still checking.` : '');
-    $('#sig-matches').textContent = selected.rows.length.toLocaleString() + (selected.rows.length === 1 ? ' matching printing' : ' matching printings');
-    $('#sig-coverage').textContent = `${state.period}-day price change · ${selected.covered.toLocaleString()} comparable · ${selected.excluded.toLocaleString()} unavailable or still loading before view filters. Flat prices are excluded from movers.`;
+      <span>${esc(signalLabels[call])}</span><strong>${checking ? '—' : selected.counts[call].toLocaleString()}</strong></button>`).join('');
+    $('#sig-count-note').textContent = checking ? `Checking ${checking.toLocaleString()} printings…` : '';
+    $('#sig-matches').textContent = selected.rows.length.toLocaleString() + (selected.rows.length === 1 ? ' match' : ' matches');
+    $('#sig-coverage').textContent = `${state.period}-day price change · ${selected.covered.toLocaleString()} comparable · ${selected.excluded.toLocaleString()} unavailable`;
     const notices = [];
     if (run.movementLoading) notices.push(run.progress || 'Loading exact price comparisons…');
     if (run.summaryDay != null) notices.push('Daily snapshot ' + OQ_HISTORY.dateLabel(run.summaryDay) + '.');
@@ -2018,11 +2018,11 @@
         <span class="market-identity"><span class="market-number">${esc(NAV.printedNumber(card) || 'No printed number')}</span><strong>${esc(title)}</strong>
           <span class="market-meta">${esc(variant)}</span><span class="market-source">${esc(row.source)}</span>
           <span class="market-call" data-call="${esc(row.analysisPending ? 'Loading' : analysis.call)}">${esc(row.analysisPending ? 'Checking' : signalLabels[analysis.call] || 'No clear signal')}</span></span>
-        <span class="market-prices"><span class="market-price"><span>Recorded Market Price</span><strong>${latest ? E.money(latest[1] / 100, 2) : 'Unavailable'}</strong><small>${esc(quoteDate)}</small></span>
+        <span class="market-prices"><span class="market-price"><span>Market price</span><strong>${latest ? E.money(latest[1] / 100, 2) : 'Unavailable'}</strong><small>${esc(quoteDate)}</small></span>
           ${lastSoldReference(card, row.printing)}
           <span class="market-change" data-direction="${change == null || change === 0 ? 'flat' : change > 0 ? 'up' : 'down'}"><span>${state.period}-day price change</span><strong>${change == null ? '—' : signed(change)}</strong>
-            <small>${change == null ? esc(changeNote) : change === 0 ? 'Flat' : 'Exact recorded prices'}</small><small>${esc(dates)}</small></span></span>
-        <span class="market-reason">${esc(row.analysisPending ? 'Checking the existing recommendation rules…' : analysis.reason)}</span>
+            <small>${change == null ? esc(changeNote) : change === 0 ? 'Flat' : ''}</small><small>${esc(dates)}</small></span></span>
+        <span class="market-reason">${esc(row.analysisPending ? 'Checking…' : analysis.reason)}</span>
       </button>`;
     }).join('') || `<div class="market-empty"><strong>${run.movementLoading ? 'Still checking exact price changes' : state.scope === 'owned' && !owned.size ? 'No linked collection printings' : 'No printings match this view'}</strong><p>${run.movementLoading ? 'Results will appear when recorded history is ready.' : state.scope === 'owned' && !owned.size ? 'Add cards to a live binder with a known finish, or choose All cards.' : 'Try another period, clear the selected recommendation, or clear your filters.'}</p></div>`;
     more.hidden = selected.rows.length <= scannerLimit;
@@ -2445,7 +2445,7 @@
         run.signals = new Map(result.rows.map(row => [holdingKey(row.card.id, row.printing), row.signal]));
         run.partial = result.unavailable > 0 || result.storageUnavailable;
         coverage.textContent = copies
-          ? `${history.copies.toLocaleString()} of ${copies.toLocaleString()} copies tracked. The chart uses today’s raw near-mint quantities and TCGplayer market references for each finish. A day appears when every tracked finish has a quote.`
+          ? `${history.copies.toLocaleString()} of ${copies.toLocaleString()} copies tracked · Current raw NM holdings at historical market prices. Only dates with all tracked finishes included.`
           : '';
         refreshCollectionSignals();
       }
@@ -2487,16 +2487,16 @@
     const gain = (all.gain > 0 ? '+' : all.gain < 0 ? '−' : '') + E.money(Math.abs(all.gain), 2);
 
     $('#col-stats').innerHTML =
-      stat('Collection reference value', all.cards > all.unpriced ? E.money(all.total, 2) : '—',
+      stat('Collection value', all.cards > all.unpriced ? E.money(all.total, 2) : '—',
         `${all.cards.toLocaleString()} copies${all.unpriced ? ` · ${all.unpriced.toLocaleString()} unpriced` : ''}`, 'hero') +
       stat('Recorded cost', all.costedCards ? E.money(all.cost, 2) : '—',
         `${all.costedCards.toLocaleString()} of ${all.cards.toLocaleString()} copies`) +
-      stat('Unrealized gain / loss', all.comparableCards ? gain : '—',
+      stat('Gain / loss', all.comparableCards ? gain : '—',
         all.comparableCards
           ? `${all.comparableCards.toLocaleString()} of ${all.cards.toLocaleString()} copies` +
             (all.gainPct == null ? '' : ` · ${all.gainPct > 0 ? '+' : ''}${E.pct(all.gainPct, 1)}`)
-          : 'Requires a value and recorded cost', all.gain > 0 ? 'collection-up' : all.gain < 0 ? 'collection-down' : '') +
-      stat('Estimated trade value', E.money(tradeAtRate, 2), 'At your binder trade rates');
+          : 'Needs cost and value', all.gain > 0 ? 'collection-up' : all.gain < 0 ? 'collection-down' : '') +
+      stat('Trade estimate', E.money(tradeAtRate, 2), 'At your binder trade rates');
 
     renderCollectionHistory(placed);
     renderCollectionProgress();
@@ -2624,8 +2624,7 @@
     + (cur && cur.locked
         ? `<div class="small muted" style="margin-top:8px;display:flex;gap:6px;align-items:center">
              <span style="opacity:.7">🔒</span>
-             <span>This binder is permanent — keep and trade split drives the trade rate,
-                   the supply signal scope and the "you already own this" check.</span>
+             <span>Permanent binder</span>
            </div>`
         : cols.length > 1
           ? `<button class="btn ghost small" id="col-del" style="width:100%;margin-top:6px">Delete this binder</button>`
@@ -2864,7 +2863,7 @@
       `${v.cards} ${v.cards === 1 ? 'card' : 'cards'} · ${traded ? '' : '<b>'}${E.money(v.total)}${traded ? ' reference' : '</b>'}` +
       (traded ? ` · <b style="color:var(--brass)">${E.money(v.total * rate / 100)} at ${rate}%</b>` : '') +
       (v.unpriced ? ` · <span class="muted">${v.unpriced} unpriced</span>` : '');
-    $('#col-price-source').textContent = ['Raw values use market references across conditions. Manual values override them.',
+    $('#col-price-source').textContent = ['Raw market unless manually priced.',
       catalogDate()].filter(Boolean).join(' ');
 
     gallery.innerHTML = rows.map(({ it, card, title, number, each, qty }) => {
@@ -3433,7 +3432,7 @@
     $('#watch-status').textContent = entries.length
       ? (loading ? `Checking ${entries.length} saved printing${entries.length === 1 ? '' : 's'}…` :
         `${entries.length} saved · ${hits} at target${partial ? ' · Some history could not load; available quotes are shown.' : ''}`)
-      : 'Save any exact card and finish from Search or a set. Price targets are optional.';
+      : 'Save cards from Search or Sets.';
     if (watchRefreshNotice) $('#watch-status').textContent += ' ' + watchRefreshNotice;
     $('#watch-results').innerHTML = entries.slice().sort((a, b) => Number(hit(b)) - Number(hit(a))).map(row => {
       const { card, quote, status, analysis, movements } = row;
@@ -3759,7 +3758,7 @@
     if (!progress?.total) return `<span class="completion-unavailable">${esc(coverage)}</span>`;
     return `<span class="completion-count"><strong>${progress.owned.toLocaleString()} of ${progress.total.toLocaleString()} owned</strong><span>${progress.percent}%</span></span>
       <progress class="completion-bar" value="${progress.owned}" max="${progress.total}" aria-label="${progress.owned} of ${progress.total} loaded card listings owned"></progress>
-      <small class="completion-coverage">${esc(coverage)}</small>`;
+      ${coverage === "Loaded catalog listings" ? "" : `<small class="completion-coverage">${esc(coverage)}</small>`}`;
   }
 
   function renderCollectionProgress() {
@@ -3917,12 +3916,12 @@
       const counts = row.failed && !row.cardCount ? 'Card listings unavailable' : `${row.cardCount.toLocaleString()} card ${row.cardCount === 1 ? 'listing' : 'listings'}`;
       return `<button class="library-row" type="button" data-library-group="${esc(row.key)}"${row.cardCount || row.productCount ? '' : ' disabled'}>
         <span class="library-code" aria-hidden="true">${esc(row.code)}</span>
-        <span class="library-row-body"><strong>${esc(row.name)}</strong><span>${esc(row.code)} · ${esc(row.category)}</span>
-        <small>${counts}${row.productCount ? ` · ${row.productCount} sealed listings` : ''}${esc(status)}${!row.failed && !row.cardCount && row.productCount ? ' · Sealed products only' : ''}</small>
+        <span class="library-row-body"><strong>${esc(row.name)}</strong>
+        <small>${row.failed || !row.cardCount ? counts : ""}${row.productCount ? `${row.failed || !row.cardCount ? " · " : ""}${row.productCount} sealed` : ''}${esc(status)}${!row.failed && !row.cardCount && row.productCount ? ' · Sealed products only' : ''}</small>
         <span class="library-completion">${completionMarkup(progress.groups.get(row.key), row)}</span></span>
         <span class="library-chevron" aria-hidden="true">${row.cardCount || row.productCount ? '›' : '—'}</span></button>`;
     }).join('') || '<p class="library-empty">No sets in this category are available in the loaded catalog.</p>';
-    $('#library-note').textContent = 'Progress covers loaded catalog card listings across all live binders, including Trade / Sell. Alternate artworks are separate listings; finishes and copies count once. This is not an official checklist. ' + (rows.some(row => row.saved)
+    $('#library-note').textContent = 'Progress counts each artwork once across binders. ' + (rows.some(row => row.saved)
       ? 'Saved groupings are shown while exact catalog groups refresh. Your cards and collection remain available in Search.'
       : S.catalogFeed?.partial ? 'Some sets could not refresh. Saved listings are marked; unavailable groups are not counted as complete.'
       : S.catalogFeed?.stale ? 'Using saved catalog data. Refresh is currently unavailable.' : '');
@@ -4026,8 +4025,8 @@
     $('#set-title').textContent=row?.name || 'Set unavailable';
     $('#set-code').textContent=row?.code || '';
     $('#shell-title').textContent=row?.code || 'Set';
-    $('#set-note').textContent=row?.failed ? 'Refresh unavailable. Showing saved listings.' : row?.saved ? 'Saved grouping; exact catalog metadata is unavailable.' : 'Browse cards and sealed products from this catalog group.';
-    $('#set-completion').innerHTML = `<div class="completion-metric">${completionMarkup(completionSnapshot().groups.get(state.key), row)}</div><p class="completion-note">Across all live binders, including Trade / Sell. Alternate artworks are separate listings; finishes and copies count once. Loaded catalog listings, not an official checklist.</p>`;
+    $('#set-note').textContent=row?.failed ? 'Refresh unavailable. Showing saved listings.' : row?.saved ? 'Saved grouping; exact catalog metadata is unavailable.' : '';
+    $('#set-completion').innerHTML = `<div class="completion-metric">${completionMarkup(completionSnapshot().groups.get(state.key), row)}</div><p class="completion-note">Each artwork counts once across binders.</p>`;
     const cards=(S.catalogIndex || []).filter(row=>NAV.matchesGroup(row.card,state.key || ''));
     const products=S.products.filter(product=>NAV.matchesGroup(product,state.key || ''));
     $('#set-cards-count').textContent='('+cards.length+')';$('#set-sealed-count').textContent='('+products.length+')';
@@ -4106,6 +4105,8 @@
           ${artwork}<span>View larger</span></button>` : artwork;
     const variant = E.classify(card).variantLabel;
     const identityNumber = NAV.printedNumber(card) || (card.rarity === 'DON' ? 'DON!!' : 'No printed number');
+    const heading = $('#catalog-heading');
+    if (heading) heading.textContent = identityNumber + ' · ' + C.cardTitle(card.card_name, card.card_set_id);
     const showRarity = searchWords(badge.text) !== searchWords(identityNumber);
     const showVariant = variant && ![identityNumber, badge.text].some(value => searchWords(value) === searchWords(variant));
     $('#catalog-card').innerHTML = `<div class="card-identity">
@@ -4117,12 +4118,14 @@
         ${reprints.length ? `<details class="card-reprints"><summary>Other printings</summary><p>Same card number also in ${esc(reprints.join(', '))}. Compare the exact artwork and finish before using a price.</p></details>` : ''}
     </div>`;
     $('#catalog-prices').innerHTML = `<dl class="catalog-quotes">
-          <div class="catalog-current-price"><dt>Current Market Price</dt><dd id="catalog-detail-market"></dd></div>
-          <div class="catalog-last-sold"><dt>Last sold <span class="small muted">· latest recorded</span></dt><dd id="catalog-detail-last-sold"></dd></div>
+          <div class="catalog-current-price"><dt>Market price</dt><dd id="catalog-detail-market"></dd></div>
+          <div class="catalog-last-sold"><dt>Last sold</dt><dd id="catalog-detail-last-sold"></dd></div>
         </dl>
+        <details class="sale-info"><summary>Sale details &amp; condition</summary>
         <p id="catalog-last-sold-status" class="small muted" role="status" aria-live="polite"></p>
-        <label class="fld catalog-sale-condition"><span>Raw sale condition</span><select id="catalog-sale-condition">
+        <label class="fld catalog-sale-condition"><span>Sale condition</span><select id="catalog-sale-condition">
           ${Object.entries(OQ_LAST_SOLD.CONDITIONS).map(([code, label]) => `<option value="${code}"${code === catalogSaleCondition ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select></label>
+        </details>
         <details id="catalog-recent-sales" class="catalog-recent-sales">
           <summary id="catalog-recent-sales-summary">Recent sales</summary>
           <div id="catalog-recent-sales-content"></div>
@@ -4178,7 +4181,10 @@
       S.ripRarity = S.ripColor = 'all';
       $('#rip-search').value = '';
       $('#catalog-dialog').close();
-      switchTab('rip');
+      if ($('#scan-dialog').open) $('#scan-dialog').close();
+      const replaceScan = window.history?.state?.oqScanDetail;
+      switchTab('rip', !replaceScan);
+      if (replaceScan) window.history.replaceState(routeSnapshot(), '', location.href);
     });
     renderCatalogOwnership();
     const transactionStatus = $('#catalog-transaction-status');
@@ -4202,7 +4208,7 @@
       if (result.reason === 'upstream_http') return 'Sale provider temporarily unavailable';
       if (result.reason === 'request_failed') return 'Sale lookup failed or timed out';
     }
-    return { not_checked: 'Not checked · Open card', not_connected: 'Feed not connected', unsupported_worker: 'Worker update needed',
+    return { not_checked: 'Open card', not_connected: 'Feed not connected', unsupported_worker: 'Worker update needed',
       rate_limited: 'Feed request limit reached', no_product: 'Product unavailable', unsupported: 'Exact finish unavailable',
       unavailable: 'Feed unavailable', loading: 'Checking…', no_sale: 'No matching recorded sale' }[result.status] || 'Feed unavailable';
   }
@@ -4240,14 +4246,21 @@
       const price = $('#catalog-detail-last-sold'), status = $('#catalog-last-sold-status');
       price.textContent = result.sale ? E.money(result.sale.priceCents / 100, 2) : saleStateText(result);
       price.dataset.available = String(!!result.sale);
+      const saleInfo = status.closest?.('.sale-info');
+      if (saleInfo) {
+        const age = result.sale ? ' · ' + saleDate(result.sale.soldAt) : '';
+        const oldSale = result.sale && Date.now() - Date.parse(result.sale.soldAt) > 30 * 86400000;
+        const warning = result.stale || result.refreshStatus ? ' · Stale' : oldSale ? ' · Over 30 days old' : '';
+        saleInfo.querySelector('summary').textContent = 'Sale details · ' + condition + age + warning;
+      }
       const identity = `${OQ_LAST_SOLD.CONDITIONS[condition]} · ${printing || 'Finish unavailable'} · English`;
       status.textContent = result.checkedAt
-        ? `${identity}. TCGplayer via CompSniper · Latest recorded sale, per copy excluding shipping. ` +
+        ? `${identity}. TCGplayer via CompSniper · Per copy, no shipping. ` +
           (result.sale ? `Sold ${saleDate(result.sale.soldAt, true)}${Date.now() - Date.parse(result.sale.soldAt) > 30 * 86400000 ? ' · Sale over 30 days old' : ''}. ` : 'No exact match in the provider’s recent records. ') +
           `Checked ${saleDate(result.checkedAt, true)}${result.stale ? ' · Stale check' : ''}.` +
           (result.refreshStatus ? ` ${saleStateText({ ...result, status: result.refreshStatus })}; showing cached reference.` : '') +
           (result.persisted === false ? ' This reference could not be saved on this device.' : '')
-        : `${identity}. TCGplayer via CompSniper · ${saleStateText(result)}.` +
+        : `${identity}. TCGplayer via CompSniper.` +
           (result.status === 'not_connected' ? ' Configure the server-side feed in Settings.' : '');
       if (result.retryAt) status.textContent += ` Reopen the card after ${saleDate(result.retryAt, true)} to retry.`;
       renderRecentSales(result, condition, printing);
@@ -4358,6 +4371,9 @@
     const reference = (ready, value) => ready && value > 0 ? money(value) : 'Not enough history';
     host.innerHTML = `
       ${!$('#catalog-call') ? `<div class="history-toolbar"><h3>Market analysis</h3><strong class="market-call" data-call="${esc(call.call)}">${esc(label)}</strong></div><p class="small">${esc(call.reason)}</p>` : ''}
+      ${last ? `<div class="catalog-chart-call"><strong class="market-call" data-call="${esc(call.call)}">${esc(label)}</strong><span>${context?.gain != null ? pct(context.gain) + ' vs prior 30-day median' : '30-day median unavailable'}</span></div>` : ''}
+      <details class="small market-rules"><summary>Signal details &amp; sell references</summary>
+      <p>${esc(call.reason)}</p>
       ${last ? `<section class="catalog-price-position" aria-label="Price position and Sell references">
         <h3>Price position</h3>
         <p>${context?.gain != null ? `${pct(context.gain)} vs. the prior 30-day median` : 'Prior 30-day comparison needs at least 24 recorded quotes.'}</p>
@@ -4426,7 +4442,7 @@
           <p>Estimated net <strong data-net aria-live="polite"></strong></p>
           <p class="muted">One US Marketplace Level 1–4 sale with seller-paid shipping, before buyer tax. <a href="https://help.tcgplayer.com/hc/en-us/articles/201357836-TCGplayer-Fees" target="_blank" rel="noopener noreferrer">TCGplayer fee schedule</a></p>
         </details>` : ''}
-      <details class="small market-rules"><summary>About this signal</summary><p class="muted">Buy, Sell, and Hold use Market Price history and do not guarantee a future price. Being past the exit window does not predict a recovery. Sales volume, condition-specific quotes, and time to sell are unavailable. <a href="MARKET-BACKTEST.md" target="_blank" rel="noopener noreferrer">Earlier research</a> used different rules and does not independently validate this guarded exit window.</p></details>`;
+      <details class="small market-rules"><summary>About this signal</summary><p class="muted">Buy, Sell, and Hold use Market Price history and do not guarantee a future price. Being past the exit window does not predict a recovery. Sales volume, condition-specific quotes, and time to sell are unavailable. <a href="MARKET-BACKTEST.md" target="_blank" rel="noopener noreferrer">Earlier research</a> used different rules and does not independently validate this guarded exit window.</p></details></details>`;
     if (!last) return;
     const sale = host.querySelector('[data-sale]');
     const shipping = host.querySelector('[data-shipping]');
@@ -4454,6 +4470,8 @@
     const button = $('#catalog-add button[type="submit"]');
     button.textContent = 'Add to Collection';
     delete button.dataset.saved;
+    const next = $('#scan-add-next');
+    if (next) next.textContent = 'Add & scan next';
     const status = $('#catalog-add-status');
     if (status) {
       status.textContent = '';
@@ -4477,6 +4495,8 @@
     button.textContent = '✓ Added to Collection';
     button.dataset.saved = 'true';
     button.disabled = true;
+    const next = $('#scan-add-next');
+    if (next) next.textContent = 'Scan next';
     catalogFeedbackTimer = setTimeout(() => {
       button.textContent = 'Add to Collection';
       delete button.dataset.saved;
@@ -4493,6 +4513,8 @@
     const binder = $('#catalog-binder').value;
     const button = $('#catalog-add button[type="submit"]');
     button.disabled = !binder || printing == null || button.dataset.saved === 'true';
+    const next = $('#scan-add-next');
+    if (next) next.disabled = !binder || printing == null;
     const count = itemsIn(binder).filter(item => String(item.key) === catalogCardKey &&
         holdingPrinting(item, card) === printing)
       .reduce((total, item) => total + Number(item.qty || 0), 0);
@@ -4500,7 +4522,7 @@
     $('#catalog-ownership').textContent = message || (!binder ? 'Choose a binder to add this card.'
       : printing == null ? 'Refresh card data to identify an available finish before adding.'
       : count ? `${label} · ${count} in this binder · Raw near-mint copies`
-      : `${label} · Adds raw near-mint copies. Edit condition or purchase details in Collection.`);
+      : `${label} · Adds raw near-mint copies.`);
   }
 
   function wireArtworkViewer() {
@@ -4664,14 +4686,13 @@
             <span class="small muted">${esc(card.card_set_id)} · ${esc(badge.label)}</span>
             <span class="catalog-tile-meta">${esc(card.set_name)}</span></span>
         </button>`).join('');
-      const basis = evidence.visual ? ' Matches are based on the artwork. Confirm the printing; similar treatments may share artwork.' : keys.size ? (evidence.recoveredNumbers?.length ? ' Card number recovered from noisy text; check it against the card.' : '')
-        : ' Matches are based on the card name; the number was not confirmed.';
-      const starNote = star.checked ? ' Star present: showing only catalog printings marked with a star.' : '';
+      const basis = evidence.visual ? 'Artwork' : keys.size ? (evidence.recoveredNumbers?.length ? 'Estimated number' : 'Card number') : 'Name only';
+      const starNote = star.checked ? ' · Starred only' : '';
       const unknown = !keys.size && evidence.readNumbers?.length
         ? ` Read ${evidence.readNumbers.join(', ')}, which is not in the loaded catalog.` : '';
       more.hidden = matches.length <= matchLimit;
       status.textContent = matches.length
-        ? `${matches.length > matchLimit ? 'Showing ' + matchLimit + ' of ' + matches.length : matches.length} possible ${matches.length === 1 ? 'printing' : 'printings'}. Confirm the artwork and card number.${basis}${unknown}${starNote}`
+        ? `${matches.length > matchLimit ? 'Showing ' + matchLimit + ' of ' + matches.length : matches.length} possible ${matches.length === 1 ? 'printing' : 'printings'} · ${basis}${starNote}. Check artwork and number.${unknown}`
         : star.checked ? 'No starred printing is marked for these matches. Clear Star present to review all possible printings.'
           : evidence.readNumbers?.length
           ? `Read ${evidence.readNumbers.join(', ')}, but no matching card is in the loaded catalog. Check the number or refresh card data.`
@@ -4893,18 +4914,83 @@
     });
     star.addEventListener('change', () => { if (recognized) showMatches(recognized); });
     more.addEventListener('click', () => { if (recognized) { matchLimit += 24; showMatches(recognized); } });
+    // Keep the results mounted beneath the native details dialog. Some Android
+    // browsers dismiss the dialog directly, others navigate browser history.
+    const details = $('#catalog-dialog'), next = $('#scan-add-next');
+    const content = $('.scan-content', dialog);
+    let selected, resultScroll, returning = false, noticeTimer;
+    function scanActions(active) {
+      const anchor = active ? $('#catalog-card') : $('.catalog-market-summary');
+      anchor?.after($('#catalog-add'), $('#catalog-ownership'));
+      if (next) next.hidden = !active;
+      if ($('#scan-back')) $('#scan-back').hidden = !active;
+      if ($('#catalog-heading')) $('#catalog-heading').hidden = active;
+    }
     results.addEventListener('click', event => {
-      const match = event.target.closest('[data-key]'); if (!match) return;
-      closeScanner(); openCatalogCard(match.dataset.key);
+      const match = event.target.closest('[data-key]');
+      if (!match || returning || !S.byKey[match.dataset.key]) return;
+      job?.abort(); stopCamera();
+      selected = match;
+      resultScroll = content.scrollTop;
+      scanActions(true);
+      openCatalogCard(match.dataset.key);
+      if (window.history?.state?.oqRoute) {
+        window.history.pushState({ ...window.history.state, oqScanDetail: true }, '', location.href);
+      }
     });
+    on('#scan-back', 'click', () => details.close());
+    function handleScanBack(event) {
+      if (!returning && !(selected && details.open)) return;
+      event.stopImmediatePropagation();
+      const overlay = [$('#artwork-dialog'), $('#transaction-dialog')].find(el => el?.open);
+      if (!returning && overlay) {
+        overlay.close();
+        window.history.pushState({ ...window.history.state, oqScanDetail: true }, '', location.href);
+        return;
+      }
+      returning = false;
+      if (details.open) details.close();
+    }
+    window.addEventListener('popstate', handleScanBack, true);
+    details.addEventListener('close', () => {
+      if (!selected) return;
+      scanActions(false);
+      if (dialog.open && selected.isConnected) {
+        selected.focus({ preventScroll: true });
+        content.scrollTop = resultScroll;
+      }
+      selected = null;
+      if (window.history?.state?.oqScanDetail) {
+        returning = true;
+        window.history.back();
+      }
+    });
+    return function scanNext(qty) {
+      if (!selected || !details.open || !dialog.open) return;
+      details.close();
+      recognized = null; matchLimit = 24; more.hidden = true;
+      number.value = ''; star.checked = false; results.replaceChildren();
+      content.scrollTop = 0;
+      const title = $('#scan-title');
+      clearTimeout(noticeTimer);
+      title.textContent = `✓ Added ${qty} · Scan next`;
+      noticeTimer = setTimeout(() => { title.textContent = 'Scan Card'; }, 3000);
+      camera.click();
+    };
   }
 
 
   function wireCatalog() {
     wireArtworkViewer();
-    wireCardScan();
+    const scanNext = wireCardScan();
     wireCatalogComps();
     wireWatchlist();
+    on('#catalog-chart-jump', 'click', () => {
+      showCardSection('market');
+      const history = $('#catalog-history');
+      history.focus({ preventScroll: true });
+      history.scrollIntoView({ block: 'start' });
+    });
     on('#card-sections', 'click', event => {
       const button = event.target.closest('[data-card-section]');
       if (button) showCardSection(button.dataset.cardSection);
@@ -4968,6 +5054,12 @@
     });
     on('#catalog-add', 'submit', event => {
       event.preventDefault();
+      const resume = event.submitter?.id === 'scan-add-next' && !event.submitter.hidden;
+      // A normal add may already have saved this exact quantity and finish.
+      if (resume && catalogFeedbackKey === catalogFeedbackIdentity() && $('#catalog-add-status')?.dataset.state === 'success') {
+        scanNext($('#catalog-quantity').valueAsNumber);
+        return;
+      }
       if ($('#catalog-add button[type="submit"]').dataset.saved === 'true') return;
       const binder = liveCols().find(col => sameBinder(col.id, $('#catalog-binder').value));
       const qty = $('#catalog-quantity').valueAsNumber;
@@ -4985,6 +5077,7 @@
       if (['collection','set','library','catalog'].includes(S.tab)) renderActive();
       renderCatalogOwnership();
       showCatalogFeedback(`Added ${qty} ${qty === 1 ? 'copy' : 'copies'} to ${binder.name}. Saved on this device.`, true);
+      if (resume) scanNext(qty);
       if (S.tab === 'signals' && $('#sig-scope').value === 'owned') renderScannerResults();
     });
   }
@@ -4999,7 +5092,7 @@
   function saveRouteEntry() {
     if (['catalog','set'].includes(S.tab)) readBrowseControls(S.tab==='set' ? 'set':'catalog',S.tab==='set' ? S.setBrowse:S.searchBrowse);
     S.routeScroll[S.tab]=window.scrollY || 0;
-    if (window.history?.state?.oqRoute) window.history.replaceState(routeSnapshot(),'',location.href);
+    if (window.history?.state?.oqRoute && !(window.history.state.oqScanDetail && $('#scan-dialog').open)) window.history.replaceState(routeSnapshot(),'',location.href);
   }
 
   function switchTab(tab, remember = true) {
@@ -5137,6 +5230,8 @@
     },{passive:true});
     window.addEventListener('popstate', event => {
       const entry=event.state || {};
+      // Forward navigation cannot recreate a dismissed camera session.
+      if (entry.oqScanDetail) window.history.replaceState({ ...entry, oqScanDetail: false }, '', location.href);
       S.catalogReturn=entry.oqReturn || 'library';
       if (entry.oqSet) S.setBrowse={...entry.oqSet};
       if (entry.oqSearch) S.searchBrowse={...entry.oqSearch};
@@ -5225,6 +5320,11 @@
     });
     on('#col-search-catalog', 'click', () => {
       openCatalogSearch();
+    });
+    on('.collection-history', 'toggle', event => {
+      if (event.target.open && matchMedia('(max-width: 700px)').matches) {
+        $('#col-history').scrollIntoView({ block: 'start' });
+      }
     });
     on('#col-progress-category', 'change', renderCollectionProgress);
     on('#col-progress-list', 'click', event => {

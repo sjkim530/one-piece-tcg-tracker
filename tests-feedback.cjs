@@ -25,14 +25,14 @@ function harness({ legacy = false } = {}) {
     on: (selector, type, handler) => handlers.set(selector + ':' + type, handler),
     setTimeout(fn) { timers.set(++sequence, fn); return sequence; }, clearTimeout(id) { timers.delete(id); },
     matchMedia: () => ({ matches: true, addEventListener() {} }),
-    wireArtworkViewer() {}, wireCardScan() {}, wireCatalogComps() {}, wireWatchlist() {},
+    wireArtworkViewer() {}, wireCardScan() { return qty => state.resumed = qty; }, wireCatalogComps() {}, wireWatchlist() {},
     showCardSection() {}, renderCatalogResults() {}, openCatalogCard() {}, renderScannerResults() {}, renderActive() {}
   });
   const source = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
   const feedback = source.slice(source.indexOf('  let catalogFeedbackTimer;'), source.indexOf('  function wireArtworkViewer()'));
   const wiring = source.slice(source.indexOf('  function wireCatalog()'), source.indexOf('  /* =============================================================== SHELL'));
   vm.runInContext(feedback + '\n' + wiring + '\nfunction renderCatalogCard(){renderCatalogOwnership();}\nwireCatalog();renderCatalogOwnership();', context);
-  function emit(selector, type) { handlers.get(selector + ':' + type)({ preventDefault() {}, currentTarget: $(selector) }); }
+  function emit(selector, type, submitter) { handlers.get(selector + ':' + type)({ preventDefault() {}, currentTarget: $(selector), submitter }); }
   return { $, state, emit, timers, context, fail() { failure = true; }, saves: () => saves };
 }
 
@@ -46,6 +46,24 @@ test('successful durable add shows adjacent confirmation and prevents a rapid du
   h.emit('#catalog-add', 'submit'); assert.equal(h.saves(), 1);
   for (const callback of h.timers.values()) callback();
   assert.equal(button.textContent, 'Add to Collection'); assert.equal(button.disabled, false);
+});
+
+test('scan next only resumes after a successful save and respects a previous normal save', () => {
+  for (const normalFirst of [true, false]) {
+    const h = harness();
+    if (normalFirst) {
+      h.emit('#catalog-add', 'submit');
+      assert.equal(h.$('#scan-add-next').textContent, 'Scan next');
+      for (const callback of h.timers.values()) callback();
+    }
+    h.emit('#catalog-add', 'submit', { id: 'scan-add-next' });
+    assert.equal(h.saves(), 1);
+    assert.equal(h.state.resumed, 2);
+  }
+  const h = harness(); h.fail();
+  h.emit('#catalog-add', 'submit', { id: 'scan-add-next' });
+  assert.equal(h.state.resumed, undefined);
+  assert.equal(h.$('#catalog-add-status').dataset.state, 'error');
 });
 
 test('failed add never produces success feedback or the added button label', () => {
