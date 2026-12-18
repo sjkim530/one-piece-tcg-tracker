@@ -93,7 +93,7 @@ jobs:
           node tests-camera.cjs
           node tests-vision.cjs
           node build-market-summary.cjs _site/market-summary.json
-          cp index.html styles.css market-dashboard.js navigation.js collection-progress.js transactions.js watchlist.js last-sold.js app.js backup.js card-scan.js scan-vision.js scan-vision-worker.js collection.js data.js engine.js source.js market-analysis.js price-history.js sw.js manifest.json MARKET-BACKTEST.md _site/
+          cp index.html styles.css filters.css market-dashboard.js navigation.js collection-progress.js transactions.js watchlist.js last-sold.js app.js backup.js card-scan.js scan-vision.js scan-vision-worker.js collection.js data.js engine.js source.js market-analysis.js price-history.js sw.js manifest.json MARKET-BACKTEST.md _site/
           cp -r icons price-history scan-index _site/
           test "$(du -sb _site | cut -f1)" -lt 1000000000
       - uses: actions/upload-pages-artifact@v4

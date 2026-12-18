@@ -9,12 +9,27 @@ const OQ_NAV = (() => {
     .replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, ' ').trim();
   // Some source DON records use their product ID when no printed number exists.
   const printedNumber = card => /^[A-Z]{1,5}\d{0,2}-\d{3}$/i.test(card.card_set_id || '') ? card.card_set_id : '';
+  function treatment(badge) {
+    if (badge.tone === 'MANGA') return 'Manga';
+    if (badge.tone === 'GOLD' || badge.tone === 'SILVER') return badge.tone === 'GOLD' ? 'Gold' : 'Silver';
+    if (badge.star) return 'Alternate';
+    if (badge.label?.endsWith('Foil')) return badge.label;
+    return ['SP','TR'].includes(badge.text) ? 'Special' : 'Regular';
+  }
+  const selected = values => Array.isArray(values) ? values : values ? [values] : [];
+  const attributes = card => (card.attribute || '').split(/[,;/]+/).map(value=>value.trim()).filter(Boolean);
   function browseRows(rows, state) {
     const query = words(state.query), tokens = query.split(' ').filter(Boolean), code = query.replace(/ /g, '');
+    const groups = selected(state.group), rarities = selected(state.rarity), types = selected(state.type);
+    const colors = selected(state.color).map(words), variants = selected(state.variant), attacks = selected(state.attribute);
     const matches = rows.flatMap(row => {
       const card = row.card;
-      if (state.group && !matchesGroup(card, state.group) || state.rarity && row.badge.label !== state.rarity ||
-        state.type && card.card_type !== state.type || state.color && !words(card.card_color).split(' ').includes(words(state.color))) return [];
+      if (groups.length && !groups.some(key => matchesGroup(card, key)) ||
+          rarities.length && !rarities.includes(row.badge.text || row.badge.label) ||
+          variants.length && !variants.includes(treatment(row.badge)) ||
+          types.length && !types.includes(card.card_type) ||
+          colors.length && !words(card.card_color).split(' ').some(color => colors.includes(color)) ||
+          attacks.length && !attributes(card).some(attack => attacks.includes(attack))) return [];
       const identity = !query || row.number.startsWith(code) || tokens.every(token => row.name.includes(token));
       if (!identity && !(state.includeText && tokens.every(token => row.terms.includes(token)))) return [];
       const score = !query ? 0 : code === row.number ? 4 : query === row.name ? 3 : row.name.startsWith(query) || row.number.startsWith(code) ? 2 : identity ? 1 : 0;
@@ -79,6 +94,6 @@ const OQ_NAV = (() => {
     return [...rows.values()].map(({ cardIds, productIds, ...row }) => ({ ...row, cardCount: cardIds.size, productCount: productIds.size }))
       .sort((a, b) => b.publishedOn.localeCompare(a.publishedOn) || b.code.localeCompare(a.code, undefined, { numeric: true }) || a.name.localeCompare(b.name));
   }
-  return { categories, routes, primaryRoute, category, groupKey, matchesGroup, libraryRows, words, browseRows, printedNumber };
+  return { categories, routes, primaryRoute, category, groupKey, matchesGroup, libraryRows, words, browseRows, printedNumber, treatment, selected, attributes };
 })();
 if (typeof module === 'object' && module.exports) module.exports = OQ_NAV;

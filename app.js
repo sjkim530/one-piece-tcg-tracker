@@ -6,7 +6,7 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '4.9.1';
+  const APP_VERSION = '4.9.2';
   const NAV = OQ_NAV;
   const lastSold = OQ_LAST_SOLD.create({ base: () => SRC.base() });
 
@@ -1766,10 +1766,13 @@
     if (scannerRun?.cards !== S.cards || scannerRun.today !== today || scannerRun.feed !== S.catalogFeed) {
       scannerRun = { cards: S.cards, today, feed: S.catalogFeed };
       const groups = NAV.libraryRows(S.cards, S.catalogGroups, S.products).filter(group => group.cardCount);
-      catalogOptions($('#sig-set'), [['', 'All source sets'], ...groups.map(group => [group.key,
-        group.code + ' · ' + group.name + (group.saved ? ' (saved grouping)' : '')])]);
-      const rarities = [...new Set(S.cards.map(card => E.rarityBadge(card).label))].sort();
-      catalogOptions($('#sig-rarity'), [['', 'All rarities'], ...rarities.map(rarity => [rarity, rarity])]);
+      const selected = scannerState();
+      const badges = S.cards.map(card => E.rarityBadge(card));
+      const choices = values => [...new Set(values.filter(Boolean))].sort().map(value => [value, value]);
+      $('#sig-choices').innerHTML =
+        filterGroup('rarity', 'Rarity', choices(badges.map(b => b.text)), selected.rarity) +
+        filterGroup('variant', 'Artwork', choices(badges.map(NAV.treatment)), selected.variant) +
+        filterGroup('group', 'Sets', setChoices(groups), selected.group);
       scanSignals(scannerRun);
     }
     renderScannerResults();
@@ -1786,9 +1789,9 @@
         return [...printings].map(printing => {
           const group = groups.get(NAV.groupKey(card));
           const source = group ? group.code + ' · ' + group.name + (group.saved ? ' (saved grouping)' : '') : card.set_name || setName(card.set_id);
-          const rarity = E.rarityBadge(card).label;
+          const badge = E.rarityBadge(card), rarity = badge.label;
           const id = JSON.stringify([String(card.id), printing]);
-          return { card, printing, key: E.cardKey(card), rarity, source, id,
+          return { card, printing, key: E.cardKey(card), rarity, printedRarity: badge.text, variant: NAV.treatment(badge), source, id,
             holdingId: holdingKey(E.cardKey(card), printing),
             search: searchWords([card.card_name, card.card_set_id, rarity, printing, source].join(' ')),
             number: searchWords(NAV.printedNumber(card)).replace(/ /g, '') };
@@ -1942,8 +1945,9 @@
   }
 
   function scannerState() {
-    return { scope: $('#sig-scope').value, call: $('#sig-call').value, group: $('#sig-set').value,
-      rarity: $('#sig-rarity').value, min: $('#sig-min').valueAsNumber, max: $('#sig-max').valueAsNumber,
+    const checked = key => $$('#sig-choices [data-filter="' + key + '"][aria-pressed="true"]').map(button => button.value);
+    return { scope: $('#sig-scope').value, call: $('#sig-call').value, group: checked('group'), variant: checked('variant'),
+      rarity: checked('rarity'), min: $('#sig-min').valueAsNumber, max: $('#sig-max').valueAsNumber,
       badPrice: !!($('#sig-min').validity?.badInput || $('#sig-max').validity?.badInput),
       query: searchWords($('#sig-search').value), period: Number($('#sig-period').value),
       sort: $('#sig-sort').value, view: scannerView };
@@ -1959,7 +1963,7 @@
     $('#sig-scope-note').textContent = state.scope === 'owned'
       ? 'Owned finishes · Raw NM prices only'
       : 'All finishes · Raw NM prices';
-    const activeFilters = ['group', 'rarity'].filter(key => state[key]).length + Number(Number.isFinite(state.min)) + Number(Number.isFinite(state.max));
+    const activeFilters = state.group.length + state.rarity.length + state.variant.length + Number(Number.isFinite(state.min)) + Number(Number.isFinite(state.max));
     $('#sig-filter-count').textContent = activeFilters ? '(' + activeFilters + ' active)' : '';
     $$('[data-sig-scope]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.sigScope === state.scope)));
     $$('[data-sig-view]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.sigView === state.view)));
@@ -2031,7 +2035,7 @@
 
   function wireSignals() {
     const reset = () => { scannerLimit = scannerPage; renderSignals(); };
-    for (const filter of ['scope', 'call', 'set', 'rarity', 'period', 'sort']) on('#sig-' + filter, 'change', reset);
+    for (const filter of ['scope', 'call', 'period', 'sort']) on('#sig-' + filter, 'change', reset);
     for (const filter of ['search', 'min', 'max']) on('#sig-' + filter, 'input', reset);
     on('#sig-counts', 'click', event => {
       const button = event.target.closest('[data-call]');
@@ -2049,9 +2053,21 @@
       const button = event.target.closest('[data-sig-view]');
       if (button) { scannerView = button.dataset.sigView; reset(); }
     });
-    on('#sig-clear', 'click', () => {
-      for (const name of ['call', 'search', 'set', 'rarity', 'min', 'max']) $('#sig-' + name).value = '';
+    on('#sig-choices', 'click', event => {
+      const chip = event.target.closest('[data-filter]');
+      if (!chip) return;
+      chip.setAttribute('aria-pressed', String(chip.getAttribute('aria-pressed') !== 'true'));
       reset();
+    });
+    const clearFilters = () => {
+      for (const chip of $$('#sig-choices [data-filter]')) chip.setAttribute('aria-pressed', 'false');
+      $('#sig-min').value = $('#sig-max').value = '';
+      reset();
+    };
+    on('#sig-reset', 'click', clearFilters);
+    on('#sig-clear', 'click', () => {
+      $('#sig-call').value = $('#sig-search').value = '';
+      clearFilters();
     });
     on('#sig-retry', 'click', () => { marketSummary = null; scannerRun = null; renderSignals(); });
     on('#sig-more', 'click', () => {
@@ -2873,10 +2889,10 @@
           : '<div class="binder-art noart"><span>Artwork unavailable</span></div>'}
         <div class="binder-card-info"><span class="binder-number">${esc(number)}</span><strong>${esc(title)}</strong>
           <span class="small muted">${esc(finishLabel)} · ${esc(state || 'Raw')}</span>
-          <span class="holding-quantity">${qty} ${qty === 1 ? 'copy' : 'copies'}</span>
+          <span class="holding-quantity" data-quantity="${qty}">${qty} ${qty === 1 ? 'copy' : 'copies'}</span>
           <div class="binder-values"><b>${(each == null ? 'Unpriced' : E.money(each * qty, 2)) + (qty > 1 ? ' <small>total</small>' : '')}</b>
           ${qty > 1 ? `<span class="small muted">${each == null ? 'Unpriced' : E.money(each, 2)} each</span>` : ''}</div>
-          <span class="holding-value-source">${C.amount(it.value) != null ? 'Manual value' : C.isGraded(it) ? 'Enter a graded value in Edit' : each == null ? 'Market reference unavailable' : 'Raw market reference'}</span>
+          <span class="holding-value-source${each != null && C.amount(it.value) == null && !C.isGraded(it) ? ' standard-value' : ''}">${C.amount(it.value) != null ? 'Manual value' : C.isGraded(it) ? 'Enter a graded value in Edit' : each == null ? 'Market reference unavailable' : 'Raw market reference'}</span>
           ${lastSoldReference(card, printing, it.cond || 'NM', C.isGraded(it))}
           ${collectionSignalBadge(it)}
         </div>
@@ -3220,7 +3236,7 @@
   /* ============================================================= CATALOG == */
 
   const CATALOG_PAGE = 48;
-  const catalogFilters = ['set', 'rarity', 'type', 'color'];
+
   let catalogLimit = CATALOG_PAGE;
   let catalogCardKey = null;
   let catalogHistoryKey = null;
@@ -3888,14 +3904,13 @@
     const category = NAV.categories.includes(S.libraryCategory) ? S.libraryCategory : 'Main';
     $$('#library-categories button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.category === category)));
     const shown = rows.filter(row => row.category === category);
-    $('#library-status').textContent = `${shown.length} ${shown.length === 1 ? 'set' : 'sets'} · ${shown.reduce((n, row) => n + row.cardCount, 0).toLocaleString()} card listings`;
+    $('#library-status').textContent = `${shown.length} ${shown.length === 1 ? 'set' : 'sets'}`;
     $('#library-list').innerHTML = shown.map(row => {
-      const status = row.failed ? row.cardCount ? ' · Saved cards · Refresh unavailable' : ' · Could not load this set' : row.saved ? ' · Saved grouping' : '';
-      const counts = row.failed && !row.cardCount ? 'Card listings unavailable' : `${row.cardCount.toLocaleString()} card ${row.cardCount === 1 ? 'listing' : 'listings'}`;
+      const status = row.failed ? row.cardCount ? 'Saved cards · Refresh unavailable' : 'Card listings unavailable' : row.saved ? 'Saved grouping' : '';
       return `<button class="library-row" type="button" data-library-group="${esc(row.key)}"${row.cardCount || row.productCount ? '' : ' disabled'}>
         <span class="library-code" aria-hidden="true">${esc(row.code)}</span>
         <span class="library-row-body"><strong>${esc(row.name)}</strong>
-        <small>${counts}${row.productCount ? ` · ${row.productCount} sealed` : ""}${esc(status)}${!row.failed && !row.cardCount && row.productCount ? " · Sealed products only" : ""}</small></span>
+        <small>${esc([status,!row.failed && !row.cardCount && row.productCount ? "Sealed products only" : ""].filter(Boolean).join(" · "))}</small></span>
         <span class="library-chevron" aria-hidden="true">${row.cardCount || row.productCount ? '›' : '—'}</span></button>`;
     }).join('') || '<p class="library-empty">No sets in this category are available in the loaded catalog.</p>';
     $('#library-note').textContent = (rows.some(row => row.saved)
@@ -3931,30 +3946,68 @@
       terms:searchWords([card.card_name,card.card_set_id,card.rulesText,card.subtypes,card.attribute].join(' '))}));
   }
 
-  function browseOptions(prefix, rows) {
+  function setChoices(groups) {
+    const codes = new Map();
+    for (const row of groups) codes.set(row.code, (codes.get(row.code) || 0) + 1);
+    return groups.map(row => {
+      const label = row.code + ' · ' + row.name;
+      return [row.key, codes.get(row.code) === 1 ? row.code : label, label];
+    });
+  }
+
+  function filterGroup(key, title, options, selected = []) {
+    if (key === 'rarity') {
+      const order = ['C','UC','R','SR','SP','SEC','L','TR','PR','DON'];
+      const rank = code => order.includes(code) ? order.indexOf(code) : order.length;
+      options.sort(([a],[b]) => rank(a) - rank(b));
+    }
+    if (!options.length) return '';
+    return `<fieldset class="chip-group"><legend>${esc(title)}</legend><div class="chip-options">${options.map(([value,label,hint]) =>
+      `<button type="button" class="filter-chip" data-filter="${esc(key)}" value="${esc(value)}" aria-pressed="${selected.includes(value)}"${hint ? ` title="${esc(hint)}" aria-label="${esc(hint)}"` : ''}>${esc(label)}</button>`).join('')}</div></fieldset>`;
+  }
+
+  function browseOptions(prefix, rows, groups) {
+    const state = prefix === 'set' ? S.setBrowse : S.searchBrowse;
     const distinct = values => [...new Set(values.filter(Boolean))].sort().map(value => [value,value]);
-    catalogOptions($('#'+prefix+'-rarity'), [['','All rarities'],...distinct(rows.map(row=>row.badge.label))]);
-    catalogOptions($('#'+prefix+'-type'), [['','All types'],...distinct(rows.map(row=>row.card.card_type))]);
-    catalogOptions($('#'+prefix+'-color'), [['','All colors'],...['Red','Green','Blue','Purple','Black','Yellow'].map(v=>[v,v])]);
+    const group = (key,title,options) => {
+      const selected = NAV.selected(state[key]);
+      // Wait for catalog data before discarding an obsolete filter.
+      if (rows.length && selected.length) {
+        const available = new Set(options.map(([value]) => value));
+        state[key] = selected.filter(value => available.has(value));
+      }
+      return filterGroup(key,title,options,NAV.selected(state[key]));
+    };
+    $('#'+prefix+'-choices').innerHTML =
+      group('rarity','Rarity',distinct(rows.map(row=>row.badge.text))) +
+      group('variant','Artwork',distinct(rows.map(row=>NAV.treatment(row.badge)))) +
+      group('color','Color',distinct(rows.flatMap(row=>(row.card.card_color || '').split(/[,;/ ]+/)))) +
+      group('type','Card type',distinct(rows.map(row=>row.card.card_type))) +
+      group('attribute','Attribute',distinct(rows.flatMap(row=>NAV.attributes(row.card)))) +
+      group('ownership','Collection',[['owned','Owned'],['missing','Missing'],['duplicates','2+ copies']]) +
+      (groups ? group('group','Sets',setChoices(groups)) : '');
   }
 
   function restoreBrowseControls(prefix, state) {
-    for (const key of ['query','rarity','type','color','sort']) $('#'+prefix+'-'+key).value = state[key] || '';
-    if (prefix === 'catalog') { $('#catalog-set').value = state.group ? 'scope:'+state.group : ''; $('#catalog-text').checked=!!state.includeText; }
-    if (prefix === 'set') $('#set-ownership').value = state.ownership || '';
+    for (const key of ['query','sort']) $('#'+prefix+'-'+key).value = state[key] || '';
+    if (prefix === 'catalog') $('#catalog-text').checked=!!state.includeText;
   }
 
   function readBrowseControls(prefix, state) {
-    for (const key of ['query','rarity','type','color','sort']) state[key] = $('#'+prefix+'-'+key).value;
-    if (prefix === 'catalog') { state.group=$('#catalog-set').value.replace(/^scope:/,''); state.includeText=$('#catalog-text').checked; }
-    if (prefix === 'set') state.ownership = $('#set-ownership').value;
+    for (const key of ['query','sort']) state[key] = $('#'+prefix+'-'+key).value;
+    if (prefix === 'catalog') state.includeText=$('#catalog-text').checked;
+  }
+
+  function filterOwnership(matches, state, copies) {
+    const ownership = NAV.selected(state.ownership);
+    return ownership.length ? matches.filter(({row}) =>
+      ownership.some(choice => OQ_COMPLETION.matches(copies.get(String(row.card.id)) || 0, choice))) : matches;
   }
 
   function renderCatalog() {
     ensureCatalogIndex();
     const groups=NAV.libraryRows(S.cards,S.catalogGroups,S.products).filter(row=>row.cardCount);
-    catalogOptions($('#catalog-set'), [['','All sets'],...groups.map(row=>['scope:'+row.key,row.code+' · '+row.name])]);
-    browseOptions('catalog',S.catalogIndex);
+    browseOptions('catalog',S.catalogIndex,groups);
     restoreBrowseControls('catalog',S.searchBrowse);
     catalogLimit=S.searchBrowse.limit;
     $('#catalog-date').textContent=catalogDate();
@@ -3976,7 +4029,7 @@
   }
 
   function renderBrowseGrid(prefix, matches, limit, append=false, copies=null) {
-    $('#'+prefix+'-count').textContent=matches.length ? `${Math.min(limit,matches.length).toLocaleString()} of ${matches.length.toLocaleString()} listings`:'No matching listings';
+    $('#'+prefix+'-count').textContent=matches.length && prefix === 'set' ? '' : matches.length ? `${Math.min(limit,matches.length).toLocaleString()} of ${matches.length.toLocaleString()} listings`:'No matching listings';
     const grid=$('#'+prefix+'-grid'), start=append ? grid.children.length:0;
     const markup=matches.slice(start,limit).map(item=>browseCardTile(item.row,item.textOnly,prefix==='catalog',copies ? copies.get(String(item.row.card.id)) || 0 : null)).join('');
     if (append) { grid.insertAdjacentHTML('beforeend',markup); grid.children[start]?.querySelector('button[data-key]')?.focus(); }
@@ -3987,10 +4040,9 @@
   function renderCatalogResults(append=false) {
     const state=S.searchBrowse;
     readBrowseControls('catalog',state);state.limit=catalogLimit;
-    const matches=NAV.browseRows(S.catalogIndex || [],state);
-    const count=['group','rarity','type','color'].filter(key=>state[key]).length;
+    const matches=filterOwnership(NAV.browseRows(S.catalogIndex || [],state),state,state.ownership?.length ? completionSnapshot().copies : null);
+    const count=$$('#catalog-choices [aria-pressed="true"]').length;
     $('#catalog-filter-count').textContent=count ? '('+count+')':'';
-    $('#catalog-clear').hidden=!count;
     $('#catalog-results-title').textContent=state.query ? 'Search results':'Cards';
     renderBrowseGrid('catalog',matches,state.limit,append);
   }
@@ -4004,8 +4056,6 @@
     $('#shell-title').textContent=row?.code || 'Set';
     $('#set-note').textContent=row?.failed ? 'Refresh unavailable. Showing saved listings.' : row?.saved ? 'Saved grouping; exact catalog metadata is unavailable.' : '';
     const cards=(S.catalogIndex || []).filter(row=>NAV.matchesGroup(row.card,state.key || ''));
-    const products=S.products.filter(product=>NAV.matchesGroup(product,state.key || ''));
-    $('#set-cards-count').textContent='('+cards.length+')';$('#set-sealed-count').textContent='('+products.length+')';
     $$('#set-tabs button').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.kind===state.kind)));
     if(state.kind==='sealed' && state.sort==='number')state.sort='name';
     browseOptions('set',cards);restoreBrowseControls('set',state);
@@ -4019,7 +4069,7 @@
 
   function renderSetResults(append=false) {
     const state=S.setBrowse;readBrowseControls('set',state);
-    $('#set-filter-count').textContent=['rarity','type','color','ownership'].filter(key=>state[key]).length || '';
+    $('#set-filter-count').textContent=$$('#set-choices [aria-pressed="true"]').length || '';
     const baseCards=(S.catalogIndex || []).filter(row=>NAV.matchesGroup(row.card,state.key || ''));
     const baseProducts=S.products.filter(product=>NAV.matchesGroup(product,state.key || ''));
     if (!(state.kind==='sealed' ? baseProducts:baseCards).length) {
@@ -4036,15 +4086,14 @@
     }
     if (state.kind!=='sealed') {
       const copies = completionSnapshot().copies;
-      const matches = NAV.browseRows(S.catalogIndex || [],{...state,group:state.key})
-        .filter(({row}) => OQ_COMPLETION.matches(copies.get(String(row.card.id)) || 0, state.ownership));
+      const matches = filterOwnership(NAV.browseRows(baseCards,state),state,copies);
       renderBrowseGrid('set',matches,state.limit,append,copies);
       return;
     }
     const rows=S.products.filter(product=>NAV.matchesGroup(product,state.key || '')).map(product=>({card:{...product,card_name:product.name},
       name:searchWords(product.name),number:'',terms:'',badge:{label:''}}));
     const matches=NAV.browseRows(rows,{query:state.query,sort:state.sort});
-    $('#set-count').textContent=matches.length ? `${Math.min(state.limit,matches.length)} of ${matches.length} sealed listings`:'No matching sealed products';
+    $('#set-count').textContent=matches.length ? '':'No matching sealed products';
     const grid=$('#set-grid'),start=append ? grid.children.length:0;
     const markup=matches.slice(start,state.limit).map(({row:{card:p}})=>`<article class="catalog-tile sealed-tile">
       <span class="catalog-frame">${p.image ? `<img src="${esc(p.image)}" alt="${esc(p.name)}" loading="lazy">`:'<span class="noart">No product image</span>'}</span>
@@ -4195,7 +4244,7 @@
     const text = result.sale ? E.money(result.sale.priceCents / 100, 2) + ` · ${condition} · ${printing} · Sold ${saleDate(result.sale.soldAt)}` + (result.stale ? ' · Stale check' : '')
         + (result.refreshStatus ? ' · ' + saleStateText({ ...result, status: result.refreshStatus }) : '')
       : saleStateText(result) + (result.stale ? ' · Stale check' : '');
-    return `<span class="last-sold-reference"${id ? ` data-last-sold="${esc(JSON.stringify([id.productId, id.printing, id.condition]))}"` : ''}
+    return `<span class="last-sold-reference" data-sale="${result.sale ? esc(E.money(result.sale.priceCents / 100, 2) + (result.stale ? ' stale' : '')) : ''}"${id ? ` data-last-sold="${esc(JSON.stringify([id.productId, id.printing, id.condition]))}"` : ''}
       title="${esc('TCGplayer via CompSniper · Latest recorded sale, per copy excluding shipping' + (result.checkedAt ? ' · Checked ' + saleDate(result.checkedAt, true) : '') + (result.retryAt ? ' · Retry after ' + saleDate(result.retryAt, true) : ''))}">Last sold · ${esc(text)}</span>`;
   }
 
@@ -4206,7 +4255,7 @@
         const wrapper = document.createElement('span');
         wrapper.innerHTML = lastSoldReference({ id: productId }, printing, condition);
         const reference = wrapper.firstElementChild;
-        node.textContent = reference.textContent; node.title = reference.title;
+        node.textContent = reference.textContent; node.title = reference.title; node.dataset.sale = reference.dataset.sale;
       } catch (_) { /* An obsolete list node cannot affect the selected card. */ }
     });
   }
@@ -4978,12 +5027,28 @@
     };
     on('#catalog-query', 'input', reset);
     on('#catalog-text','change',reset);
-    for (const filter of [...catalogFilters, 'sort']) on('#catalog-' + filter, 'change', reset);
-    on('#catalog-clear', 'click', () => {
-      for (const filter of catalogFilters) $('#catalog-' + filter).value = '';
-      reset();
-      $('#catalog-set').focus({ preventScroll: true });
-    });
+    function wireFilters(prefix, refresh) {
+      const choices='#'+prefix+'-choices';
+      on('#'+prefix+'-sort','change',refresh);
+      on(choices,'click',event=>{
+        const button=event.target.closest('[data-filter]');
+        if (!button) return;
+        const state=prefix==='set' ? S.setBrowse : S.searchBrowse;
+        const key=button.dataset.filter;
+        const values=new Set(NAV.selected(state[key]));
+        if (!values.delete(button.value)) values.add(button.value);
+        button.setAttribute('aria-pressed',String(values.has(button.value)));
+        state[key]=[...values];
+        refresh();
+      });
+      on('#'+prefix+'-clear','click',()=>{
+        const state=prefix==='set' ? S.setBrowse : S.searchBrowse;
+        for (const key of ['group','rarity','variant','type','color','attribute','ownership']) state[key]=[];
+        for (const button of $$(choices+' [aria-pressed="true"]')) button.setAttribute('aria-pressed','false');
+        refresh();
+      });
+    }
+    wireFilters('catalog',reset);
     on('#catalog-more', 'click', () => {
       catalogLimit += CATALOG_PAGE;
       renderCatalogResults(true);saveRouteEntry();
@@ -4995,8 +5060,7 @@
     });
     const resetSet=()=>{ S.setBrowse.limit=CATALOG_PAGE;renderSetResults();saveRouteEntry(); };
     on('#set-query','input',resetSet);
-    for(const filter of ['rarity','type','color','ownership','sort']) on('#set-'+filter,'change',resetSet);
-    on('#set-clear','click',()=>{ for(const key of ['rarity','type','color','ownership']) $('#set-'+key).value=''; resetSet(); });
+    wireFilters('set',resetSet);
     on('#set-tabs','click',event=>{
       const button=event.target.closest('[data-kind]');
       if(!button || !['cards','sealed'].includes(button.dataset.kind))return;
@@ -5354,9 +5418,6 @@
       } else {
         $('#col-list .binder[aria-pressed="true"]')?.focus({ preventScroll: true });
       }
-    });
-    on('#col-search-catalog', 'click', () => {
-      openCatalogSearch();
     });
     on('.collection-add', 'panelopen', renderAddGrid);
     on('#col-query', 'input', () => renderColTable(currentCol()));

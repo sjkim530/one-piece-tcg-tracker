@@ -1679,7 +1679,7 @@ select:hover:enabled { border-color: var(--sea); }
   max-width:100%; max-height:calc(100dvh - 48px); padding:0; overflow:hidden;
   border:1px solid var(--line); border-radius:18px;
 }
-#catalog-dialog[open] { display:grid; grid-template-rows:auto minmax(0,1fr); }
+#catalog-dialog[open] { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
 #catalog-dialog::backdrop, #artwork-dialog::backdrop { background:#101219dc; }
 #catalog-dialog .catalog-dialog-top {
   position:relative; top:auto; z-index:2; margin:0; padding:10px 20px;
@@ -2158,9 +2158,6 @@ select:hover:enabled { border-color: var(--sea); }
   .v4-shell .view > .catalog-head > h1, #set-code { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }
   .v4-shell .view > .catalog-head { justify-content:flex-end; margin:0; }
   .v4-shell .view > .catalog-head:has(>button,>.watch-card-actions) { margin-bottom:10px; }
-  #view-collection .collection-heading { justify-content:space-between; align-items:center; }
-  #view-collection .collection-heading h1 { position:static; clip-path:none; width:auto; height:auto; font:650 19px/1.2 var(--sans); letter-spacing:-.02em; margin:0; }
-  .v4-shell #view-collection .collection-heading .btn { min-height:44px; }
   .v4-shell :is(#view-settings,#view-watchlist,#view-rip,#view-sets) { padding-top:12px; }
   .market-count > strong { overflow-wrap:anywhere; }
 }
@@ -2246,3 +2243,29 @@ dialog.slide-panel {
 }
 
 .filter-link { margin-block:12px; }
+
+/* Keep artwork, value and signal together in a phone-sized binder. */
+@media (max-width: 760px) {
+  .binder-gallery { grid-template-columns:repeat(3,minmax(0,1fr)); padding:6px; gap:6px; }
+  .binder-card { position:relative; }
+  .collection-view .binder-art { padding:0; max-height:21svh; }
+  .binder-card-info { padding:5px; gap:2px; }
+  .binder-card-info > strong { font-size:12px; line-height:1.2; height:2.4em; }
+  .binder-card-info .binder-number { font-size:11px; }
+  .binder-card-info .holding-quantity {
+    position:absolute; top:3px; right:3px; margin:0; padding:3px 5px;
+    color:white; background:#101520ed; font-size:0; pointer-events:none;
+  }
+  .binder-card-info .holding-quantity::before { content:"×" attr(data-quantity); font-size:12px; }
+  .collection-view .binder-values { padding-top:0; gap:2px; }
+  .collection-view .binder-values > b { font-size:14px; }
+  .binder-card-info .small { font-size:11px; line-height:1.2; }
+  .binder-card-info .standard-value, .binder-card-info .last-sold-reference,
+  .binder-card-info [data-call="Hold"] + .collection-price-context { display:none; }
+  .binder-card-info .last-sold-reference[data-sale]:not([data-sale=""]) { display:block; margin:0; font-size:0; }
+  .binder-card-info .last-sold-reference::before { content:"Sold " attr(data-sale); font-size:11px; }
+  .binder-card-info .collection-signal { font-size:11px; padding:2px 5px; margin-top:2px; }
+}
+@media (max-width:359px) {
+  .binder-gallery { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}

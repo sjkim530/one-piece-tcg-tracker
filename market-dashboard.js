@@ -46,10 +46,13 @@ const OQ_DASHBOARD = (() => {
     if (invalid) return { rows: [], base: [], counts: Object.fromEntries(calls.map(call => [call, 0])), covered: 0, excluded: 0, invalid };
     const tokens = state.query.split(' ').filter(Boolean), compact = tokens.join('');
     const unique = new Map(rows.map(row => [row.id, row]));
+    const list = value => Array.isArray(value) ? value : value ? [value] : [];
+    const groups = list(state.group), rarities = list(state.rarity), variants = list(state.variant);
     const base = [...unique.values()].filter(row => {
       const price = row.latest?.[1];
-      return !(state.scope === 'owned' && !owned.has(row.holdingId) || state.group && !matchesGroup(row.card, state.group) ||
-        state.rarity && row.rarity !== state.rarity || Number.isFinite(state.min) && (price == null || price < Math.round(state.min * 100)) ||
+      return !(state.scope === 'owned' && !owned.has(row.holdingId) || groups.length && !groups.some(group => matchesGroup(row.card, group)) ||
+        rarities.length && !rarities.includes(row.printedRarity || row.rarity) ||
+        variants.length && !variants.includes(row.variant) || Number.isFinite(state.min) && (price == null || price < Math.round(state.min * 100)) ||
         Number.isFinite(state.max) && (price == null || price > Math.round(state.max * 100)) ||
         tokens.length && !row.number.startsWith(compact) && !tokens.every(token => row.search.includes(token)));
     });

@@ -184,3 +184,11 @@ test('a late full-history scan cannot overwrite a retry after its initial summar
   await task;
   assert.equal(h.get().retry, true); assert.equal(h.context.renders, renders);
 });
+
+test('market combines multiple printed rarities and source sets with artwork', () => {
+  const rows = ['SR','SP','R','SR'].map((printedRarity, i) => row(String(i), .1, 'Hold', {
+    printedRarity, variant: i === 3 ? 'Regular' : 'Alternate', card: { card_name: 'Card ' + i, groupId: String(i + 1) }
+  }));
+  const result = select(rows, { group: ['group:1','group:2','group:3','group:4'], rarity: ['SR','SP'], variant: ['Alternate'] });
+  assert.deepEqual(result.rows.map(r => r.id).sort(), ['0','1']);
+});

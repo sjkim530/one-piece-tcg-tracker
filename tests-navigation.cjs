@@ -135,7 +135,7 @@ test('library renders failed metadata as unavailable and sealed-only groups with
   const context=vm.createContext({NAV,S,$,$$:()=>[],esc:v=>String(v??'')});
   vm.runInContext(app.slice(app.indexOf('  function renderLibrary('),app.indexOf('  function openLibraryGroup('))+'\nthis.render=renderLibrary;',context);context.render();
   assert.doesNotMatch($('#library-list').innerHTML, /<progress|% owned/);
-  assert.match($('#library-list').innerHTML,/Card listings unavailable/);assert.match($('#library-list').innerHTML,/1 sealed\b/);assert.match($('#library-list').innerHTML,/Sealed products only/);
+  assert.match($('#library-list').innerHTML,/Card listings unavailable/);assert.doesNotMatch($('#library-list').innerHTML,/1 sealed\b/);assert.match($('#library-list').innerHTML,/Sealed products only/);
   assert.match($('#library-list').innerHTML,/data-library-group="group:sealed">/);
   assert.doesNotMatch($('#library-list').innerHTML,/0%|0\/0|Released|release date/);
 });
@@ -165,13 +165,13 @@ test('slide panel Back preserves current filters and Forward reopens the same pa
   trigger.dispatchEvent(new Event('click'));
   const entry = h.history.state;
   assert.equal(entry.oqPanel,panel.id);
-  h.$('#set-ownership').value='missing';
+  h.S.setBrowse.ownership=['missing'];
   navigate(page);
   assert.equal(panel.open,false);
-  assert.equal(h.history.state.oqSet.ownership,'missing');
+  assert.deepEqual(h.history.state.oqSet.ownership,['missing']);
   navigate(entry);
   assert.equal(panel.open,true);
-  assert.equal(h.S.setBrowse.ownership,'missing');
+  assert.deepEqual(h.S.setBrowse.ownership,['missing']);
   const nested=h.$('#transaction-dialog');
   nested.open=true;
   nested.close=()=>{nested.open=false;};

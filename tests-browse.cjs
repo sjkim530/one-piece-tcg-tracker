@@ -39,12 +39,12 @@ test('sealed renderer only shows the selected exact group and validates outgoing
     {id:'a',groupId:'a',name:'A Box',market_price:null,buy_url:'javascript:alert(1)'},
     {id:'b',groupId:'b',name:'Other group',market_price:4},
     {id:'c',groupId:'a',name:'C Box',market_price:7,buy_url:'https://www.tcgplayer.com/product/123'}]};
-  const context=vm.createContext({NAV,S,$,readBrowseControls(){},searchWords:NAV.words,esc:v=>String(v??'').replace(/"/g,'&quot;'),E:{money:v=>'$'+v}});
-  vm.runInContext(app.slice(app.indexOf('  function renderSetResults('),app.indexOf('  function renderCatalogCard('))+';this.render=renderSetResults;',context);
+  const context=vm.createContext({NAV,S,$,$$:()=>[],readBrowseControls(){},searchWords:NAV.words,esc:v=>String(v??'').replace(/"/g,'&quot;'),E:{money:v=>'$'+v}});
+  vm.runInContext(app.slice(app.indexOf('  function filterOwnership('),app.indexOf('  function renderCatalog()'))+app.slice(app.indexOf('  function renderSetResults('),app.indexOf('  function renderCatalogCard('))+';this.render=renderSetResults;',context);
   context.render();const html=$('#set-grid').innerHTML;
   assert.match(html,/A Box/);assert.match(html,/Unpriced/);assert.match(html,/C Box/);
   assert.doesNotMatch(html,/Other group|javascript:|\$0/);assert.match(html,/rel="noopener noreferrer"/);
-  assert.equal($('#set-count').textContent,'2 of 2 sealed listings');
+  assert.equal($('#set-count').textContent,'');
 });
 
 test('Search and set page expose separate controls while preserving existing details and scanner entry points',()=>{
@@ -76,13 +76,43 @@ test('empty set tabs distinguish absent catalog listings, failed groups and filt
   const $=s=>{if(!nodes.has(s))nodes.set(s,{textContent:'',innerHTML:'',hidden:false});return nodes.get(s);};
   const S={cards:[],catalogIndex:[],catalogGroups:[{group:'a',name:'Collection Sets',abbreviation:'OP-CS'}],
     setBrowse:{key:'group:a',kind:'cards',query:'',sort:'name',limit:48},products:[{id:'box',groupId:'a',name:'A Box'}]};
-  const context=vm.createContext({NAV,S,$,readBrowseControls(){},searchWords:NAV.words,esc:String,E:{money:String},
+  const context=vm.createContext({NAV,S,$,$$:()=>[],readBrowseControls(){},searchWords:NAV.words,esc:String,E:{money:String},
     OQ_COMPLETION:require('./collection-progress'),completionSnapshot:()=>({copies:new Map()}),
     renderBrowseGrid(prefix,matches){$('#set-grid').innerHTML=matches.length ? 'Cards':'Filtered-out matches';}});
-  vm.runInContext(app.slice(app.indexOf('  function renderSetResults('),app.indexOf('  function renderCatalogCard('))+';this.render=renderSetResults;',context);
+  vm.runInContext(app.slice(app.indexOf('  function filterOwnership('),app.indexOf('  function renderCatalog()'))+app.slice(app.indexOf('  function renderSetResults('),app.indexOf('  function renderCatalogCard('))+';this.render=renderSetResults;',context);
   context.render();assert.match($('#set-grid').innerHTML,/No card listings available/);assert.match($('#set-grid').innerHTML,/Sealed tab/);
   S.catalogGroups[0].failed=true;context.render();assert.match($('#set-grid').innerHTML,/could not refresh/);
   S.catalogGroups[0].failed=false;S.cards=[{id:'card',groupId:'a'}];S.catalogIndex=[row('card','OP01-001','Luffy',{groupId:'a'})];S.products=[];
   S.setBrowse.kind='sealed';context.render();assert.match($('#set-grid').innerHTML,/No sealed product listings available/);assert.match($('#set-grid').innerHTML,/Cards tab/);
   S.setBrowse.kind='cards';S.setBrowse.query='Zoro';context.render();assert.equal($('#set-grid').innerHTML,'Filtered-out matches');
+});
+
+test('printed rarities and sets combine within groups and intersect across traits', () => {
+  const cards = ['SR','SP','R','SR'].map((text,i)=>({
+    ...row(i,'OP01-001','Example',{groupId:i?'a':'b',card_color:i===3?'Green':'Red/Blue',attribute:'Strike/Slash'}),
+    badge:{text,star:i===0,label:i===0?'Alternate Art':'Regular'}
+  }));
+  const filters={group:['group:a','group:b'],rarity:['SR','SP'],color:['Red','Yellow'],attribute:['Slash']};
+  assert.deepEqual(NAV.browseRows(cards,filters).map(x=>x.row.card.id),[0,1]);
+  assert.deepEqual(NAV.browseRows(cards,{...filters,variant:['Alternate']}).map(x=>x.row.card.id),[0]);
+  assert.equal(NAV.browseRows(cards,{rarity:[],color:[],group:[]}).length,4);
+});
+
+test('catalog refresh keeps active choices visible and removes obsolete filters once data loads', () => {
+  const app = fs.readFileSync(require.resolve('./app.js'), 'utf8');
+  const state = {rarity: ['SP'], query: ''};
+  const panel = {};
+  const context = vm.createContext({NAV, S: {setBrowse:state}, $:()=>panel, esc:String});
+  vm.runInContext(app.slice(app.indexOf('  function setChoices('),app.indexOf('  function restoreBrowseControls(')),context);
+  context.browseOptions('set', []);
+  assert.deepEqual(state.rarity, ['SP']);
+  const cards = [{...fixtures[0], badge:{text:'SR'}}];
+  context.browseOptions('set', cards);
+  assert.equal(state.rarity.length, 0);
+  assert.doesNotMatch(panel.innerHTML, /aria-pressed="true"/);
+  assert.equal(NAV.browseRows(cards,state).length, 1);
+  state.rarity = ['SR','SP'];
+  context.browseOptions('set', cards);
+  assert.deepEqual([...state.rarity], ['SR']);
+  assert.match(panel.innerHTML, /value="SR" aria-pressed="true"/);
 });

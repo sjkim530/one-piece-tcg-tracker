@@ -169,9 +169,9 @@ test('set renderer composes ownership with existing search/filter/sort while ret
   const S={setBrowse:{key:'group:regular',kind:'cards',ownership:'duplicates',query:'luffy',sort:'number',limit:96},
     catalogIndex:catalog,cards,catalogGroups:[],products:[]};
   let received;
-  const context=vm.createContext({S,$,NAV,OQ_COMPLETION:P,completionSnapshot:()=>build([item('one',1),item('one',1,{colId:'trade'})]),
+  const context=vm.createContext({S,$,$$:()=>[],NAV,OQ_COMPLETION:P,completionSnapshot:()=>build([item('one',1),item('one',1,{colId:'trade'})]),
     readBrowseControls(){},renderBrowseGrid:(...args)=>{received=args;}});
-  vm.runInContext(source.slice(source.indexOf('  function renderSetResults('),source.indexOf('  function renderCatalogCard('))+';this.render=renderSetResults;',context);
+  vm.runInContext(source.slice(source.indexOf('  function filterOwnership('),source.indexOf('  function renderCatalog()'))+source.slice(source.indexOf('  function renderSetResults('),source.indexOf('  function renderCatalogCard('))+';this.render=renderSetResults;',context);
   context.render();assert.equal(received[1].length,1);assert.equal(received[1][0].row.card.id,'one');assert.equal(received[2],96);
   S.setBrowse.ownership='missing';context.render();assert.equal(received[1][0].row.card.id,'alt');
 });

@@ -1,0 +1,45 @@
+/* Keep the actions visible when a search spans dozens of sets. */
+dialog.chip-sheet[open] { grid-template-rows:auto minmax(0,1fr) auto; grid-template-columns:minmax(0,1fr); }
+.chip-sheet .filter-actions {
+  display:flex; gap:10px; padding:10px 16px max(12px,env(safe-area-inset-bottom)); border-top:1px solid var(--line-soft);
+  background:var(--panel); margin:0;
+}
+.chip-sheet .filter-actions .primary { flex:1; }
+.chip-group { border:0; padding:0; margin:0 0 14px; min-width:0; }
+.chip-group legend { color:var(--ink-2); font:600 13px/1.35 var(--sans); padding:0 0 6px; }
+.chip-options { display:flex; gap:6px; flex-wrap:wrap; }
+.chip-options .filter-chip {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  border:1px solid var(--line); border-radius:18px; padding:6px 11px;
+  min-height:38px; min-width:40px; max-width:100%; overflow-wrap:anywhere;
+  font:600 13px/1.25 var(--sans); color:var(--ink); background:var(--panel); cursor:pointer;
+}
+.chip-options .filter-chip[aria-pressed="true"] { color:#11262b; background:#9ae6db; border-color:#9ae6db; }
+.chip-options .filter-chip:focus-visible { outline:2px solid var(--sea); outline-offset:1px; }
+.filter-chip[data-filter="color"]::before {
+  content:''; width:12px; height:12px; border-radius:50%; background:var(--dot); border:1px solid #ffffff70;
+}
+.filter-chip[value="Red"] { --dot:#ec5664; }
+.filter-chip[value="Green"] { --dot:#168655; }
+.filter-chip[value="Yellow"] { --dot:#ebc934; }
+.filter-chip[value="Black"] { --dot:#121419; }
+.filter-chip[value="Blue"] { --dot:#247bda; }
+.filter-chip[value="Purple"] { --dot:#9653bb; }
+@media(max-width:760px) {
+  dialog.chip-sheet { inset:auto 0 0; height:auto; max-height:94dvh; border-radius:20px 20px 0 0; }
+}
+@media(max-width:760px) and (prefers-reduced-motion:no-preference) {
+  dialog.chip-sheet[open] { animation:chip-sheet-up .19s ease-out; }
+  @keyframes chip-sheet-up { from { transform:translateY(100%); } }
+}
+.chip-sheet .chip-group { margin-bottom:10px; }
+.chip-sheet .filter-chip { padding-inline:7px; font-size:12px; }
+.chip-sheet .filter-chip[data-filter="color"] {
+  flex-direction:column; min-width:44px; padding:4px; font-size:11px; gap:3px;
+}
+.chip-sheet .filter-chip[data-filter="color"]::before { width:16px; height:16px; }
+@media(max-width:390px) {
+  .chip-sheet .chip-options { gap:4px; }
+  .chip-sheet .filter-chip { padding-inline:6px; }
+}
+.v4-shell #sig-filter-panel .market-filter-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-bottom:14px; }

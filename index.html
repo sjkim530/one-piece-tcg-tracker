@@ -41,7 +41,8 @@
 <link rel="apple-touch-icon" sizes="180x180" href="icons/jolly-roger-apple-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/jolly-roger-192.png">
 
-<link rel="stylesheet" href="styles.css?v=4.9.1">
+<link rel="stylesheet" href="styles.css?v=4.9.2">
+<link rel="stylesheet" href="filters.css?v=4.9.2">
 </head>
 <body class="v4-shell" data-page="library">
 
@@ -121,21 +122,16 @@
     <section class="view browse-view hidden" id="view-set" data-view="set" aria-labelledby="set-title">
       <div class="browse-heading"><p id="set-code"></p><h1 id="set-title">Set</h1><p id="set-note"></p></div>
       <div class="browse-tabs" id="set-tabs" role="group" aria-label="Product type">
-        <button type="button" data-kind="cards" aria-pressed="true">Cards <span id="set-cards-count"></span></button>
-        <button type="button" data-kind="sealed" aria-pressed="false">Sealed <span id="set-sealed-count"></span></button>
+        <button type="button" data-kind="cards" aria-pressed="true">Cards</button>
+        <button type="button" data-kind="sealed" aria-pressed="false">Sealed</button>
       </div>
       <label class="browse-local-search"><span class="visually-hidden">Search this set</span><input id="set-query" type="search" placeholder="Search this set by name or number" autocomplete="off"></label>
       <div class="panel-links filter-link" id="set-filters"><button type="button" class="panel-link" data-panel="set-filter-panel" aria-haspopup="dialog"><strong>Filters</strong><span id="set-filter-count"></span></button></div>
-      <dialog class="slide-panel filter-panel" id="set-filter-panel" aria-labelledby="set-filter-panel-title">
+      <dialog class="slide-panel filter-panel chip-sheet" id="set-filter-panel" aria-labelledby="set-filter-panel-title">
         <header><button type="button" data-panel-close aria-label="Back" autofocus></button><h2 id="set-filter-panel-title">Set filters</h2></header>
-        <div class="panel-b"><div class="catalog-filter-grid">
-        <label class="fld"><span>Rarity / variant</span><select id="set-rarity"></select></label>
-        <label class="fld"><span>Card type</span><select id="set-type"></select></label>
-        <label class="fld"><span>Color</span><select id="set-color"></select></label>
-        <label class="fld"><span>In your collection</span><select id="set-ownership"><option value="">All cards</option><option value="owned">Owned</option><option value="missing">Missing</option><option value="duplicates">Duplicates · 2+ copies</option></select></label>
-        <button class="btn" id="set-clear" type="button">Clear filters</button>
-      </div>
-          <button type="button" class="btn primary" data-panel-close>Show results</button></div>
+        <div class="panel-b" id="set-choices"></div>
+        <footer class="filter-actions"><button class="btn" id="set-clear" type="button">Reset</button>
+          <button type="button" class="btn primary" data-panel-close>Show results</button></footer>
       </dialog>
       <div class="catalog-toolbar"><p id="set-count" role="status"></p><select id="set-sort" aria-label="Sort this set">
         <option value="number">Card number</option><option value="name">Name</option><option value="price-high">Highest price</option><option value="price-low">Lowest price</option>
@@ -154,17 +150,11 @@
       <label class="text-search-option"><input type="checkbox" id="catalog-text"> Include rules and attributes</label>
       <div class="catalog-browser">
       <div class="panel-links filter-link"><button type="button" class="panel-link" data-panel="catalog-filter-panel" aria-haspopup="dialog"><strong>Filters</strong><span id="catalog-filter-count"></span></button></div>
-      <dialog class="slide-panel filter-panel" id="catalog-filter-panel" aria-labelledby="catalog-filter-panel-title">
+      <dialog class="slide-panel filter-panel chip-sheet" id="catalog-filter-panel" aria-labelledby="catalog-filter-panel-title">
         <header><button type="button" data-panel-close aria-label="Back" autofocus></button><h2 id="catalog-filter-panel-title">Search filters</h2></header>
-        <div class="panel-b"><div class="catalog-filter-grid">
-          <label class="fld"><span>Set</span><select id="catalog-set"></select></label>
-          <label class="fld"><span>Rarity / variant</span><select id="catalog-rarity"></select></label>
-          <label class="fld"><span>Card type</span><select id="catalog-type"></select></label>
-          <label class="fld"><span>Color</span><select id="catalog-color"></select></label>
-          <button class="btn" id="catalog-clear" type="button" hidden>Clear filters</button>
-        </div>
-
-          <button type="button" class="btn primary" data-panel-close>Show results</button></div>
+        <div class="panel-b" id="catalog-choices"></div>
+        <footer class="filter-actions"><button class="btn" id="catalog-clear" type="button">Reset</button>
+          <button type="button" class="btn primary" data-panel-close>Show results</button></footer>
       </dialog>
       <div class="catalog-results">
       <div class="catalog-toolbar">
@@ -420,7 +410,6 @@
     <section class="view collection-view hidden" id="view-collection" role="tabpanel" data-view="collection" aria-labelledby="tab-collection">
       <div class="catalog-head collection-heading">
         <h1 id="collection-title">My Collection</h1>
-        <button class="btn primary" type="button" id="col-search-catalog">Find cards</button>
       </div>
       <div id="mig-report"></div>
       <div id="stranded-report"></div>
@@ -613,16 +602,14 @@
       <div class="market-search"><label class="fld"><span>Search cards</span><input type="search" id="sig-search" placeholder="Name, card number, set or finish"></label>
         <button type="button" class="btn ghost" id="sig-clear">Clear all</button></div>
       <div class="panel-links filter-link"><button type="button" class="panel-link" data-panel="sig-filter-panel" aria-haspopup="dialog"><strong>Filters</strong><span id="sig-filter-count"></span></button></div>
-      <dialog class="slide-panel filter-panel" id="sig-filter-panel" aria-labelledby="sig-filter-panel-title">
+      <dialog class="slide-panel filter-panel chip-sheet" id="sig-filter-panel" aria-labelledby="sig-filter-panel-title">
         <header><button type="button" data-panel-close aria-label="Back" autofocus></button><h2 id="sig-filter-panel-title">Market filters</h2></header>
         <div class="panel-b"><div class="market-filter-grid">
-          <label class="fld"><span>Source set</span><select id="sig-set"><option value="">All source sets</option></select></label>
-          <label class="fld"><span>Rarity / variant</span><select id="sig-rarity"><option value="">All rarities</option></select></label>
           <label class="fld"><span>Minimum price ($)</span><input id="sig-min" type="number" min="0" step="0.01" placeholder="0"></label>
           <label class="fld"><span>Maximum price ($)</span><input id="sig-max" type="number" min="0" step="0.01" placeholder="Any"></label>
-        </div>
-
-          <button type="button" class="btn primary" data-panel-close>Show results</button></div>
+        </div><div id="sig-choices"></div></div>
+        <footer class="filter-actions"><button type="button" class="btn" id="sig-reset">Reset</button>
+          <button type="button" class="btn primary" data-panel-close>Show results</button></footer>
       </dialog>
       <div class="market-results-toolbar"><div><h2 id="sig-matches">Checking printings…</h2><p id="sig-coverage" class="market-caption"></p></div>
         <label class="fld"><span>Sort</span><select id="sig-sort"><option value="recommended">Recommended</option><option value="change-high">Price change: high to low</option><option value="change-low">Price change: low to high</option><option value="price-high">Price: high to low</option><option value="price-low">Price: low to high</option><option value="name">Name: A–Z</option></select></label></div>
@@ -775,13 +762,13 @@ if ('serviceWorker' in navigator) {
 <script src="last-sold.js?v=4.8.0"></script>
 <script src="market-analysis.js?v=3.16.0"></script>
 <script src="watchlist.js?v=4.6.0"></script>
-<script src="market-dashboard.js?v=4.4.0"></script>
+<script src="market-dashboard.js?v=4.9.2"></script>
 <script src="card-scan.js?v=3.9.0"></script>
 <script src="scan-vision.js?v=3.9.0"></script>
 <script src="transactions.js?v=4.5.0"></script>
 <script src="backup.js?v=4.6.0"></script>
-<script src="navigation.js?v=4.9.0"></script>
+<script src="navigation.js?v=4.9.2"></script>
 <script src="collection-progress.js?v=4.5.0"></script>
-<script src="app.js?v=4.9.1"></script>
+<script src="app.js?v=4.9.2"></script>
 </body>
 </html>
