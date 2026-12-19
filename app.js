@@ -6,7 +6,7 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '4.9.2';
+  const APP_VERSION = '4.9.3';
   const NAV = OQ_NAV;
   const lastSold = OQ_LAST_SOLD.create({ base: () => SRC.base() });
 
@@ -114,8 +114,8 @@
     byKey: {},                       // cardKey -> card, for collection lookups
     tab: 'library',
     libraryCategory: 'Main', catalogGroups: [], catalogScope: null, catalogReturn: 'library',
-    searchBrowse: {query:'',group:'',rarity:'',type:'',color:'',sort:'match',includeText:false,limit:48},
-    setBrowse: {key:null,kind:'cards',query:'',rarity:'',type:'',color:'',ownership:'',sort:'number',limit:48}, routeScroll: {},
+    searchBrowse: {query:'',rarity:'',type:'',color:'',sort:'match',includeText:false,limit:48},
+    setBrowse: {key:null,kind:'cards',query:'',rarity:'',type:'',color:'',sort:'number',limit:48}, routeScroll: {},
     boxes:  load(KEY.boxes, {}),     // setId -> user box price (Set Explorer only)
     perCase: load(KEY.perCase, {}),  // setId -> boxes per case, when it is not 12
     rates:    load(KEY.rates, {}),     // profile -> { perBox, packsPerBox }
@@ -1765,14 +1765,12 @@
     const today = Math.floor(Date.now() / 86400000);
     if (scannerRun?.cards !== S.cards || scannerRun.today !== today || scannerRun.feed !== S.catalogFeed) {
       scannerRun = { cards: S.cards, today, feed: S.catalogFeed };
-      const groups = NAV.libraryRows(S.cards, S.catalogGroups, S.products).filter(group => group.cardCount);
       const selected = scannerState();
       const badges = S.cards.map(card => E.rarityBadge(card));
       const choices = values => [...new Set(values.filter(Boolean))].sort().map(value => [value, value]);
       $('#sig-choices').innerHTML =
-        filterGroup('rarity', 'Rarity', choices(badges.map(b => b.text)), selected.rarity) +
-        filterGroup('variant', 'Artwork', choices(badges.map(NAV.treatment)), selected.variant) +
-        filterGroup('group', 'Sets', setChoices(groups), selected.group);
+        filterGroup('variant', 'Artwork', choices(badges.map((badge,i) => NAV.treatment(badge, S.cards[i]))), selected.variant) +
+        filterGroup('rarity', 'Rarity', choices(badges.map(b => b.text)), selected.rarity);
       scanSignals(scannerRun);
     }
     renderScannerResults();
@@ -1791,7 +1789,7 @@
           const source = group ? group.code + ' · ' + group.name + (group.saved ? ' (saved grouping)' : '') : card.set_name || setName(card.set_id);
           const badge = E.rarityBadge(card), rarity = badge.label;
           const id = JSON.stringify([String(card.id), printing]);
-          return { card, printing, key: E.cardKey(card), rarity, printedRarity: badge.text, variant: NAV.treatment(badge), source, id,
+          return { card, printing, key: E.cardKey(card), rarity, printedRarity: badge.text, variant: NAV.treatment(badge, card), source, id,
             holdingId: holdingKey(E.cardKey(card), printing),
             search: searchWords([card.card_name, card.card_set_id, rarity, printing, source].join(' ')),
             number: searchWords(NAV.printedNumber(card)).replace(/ /g, '') };
@@ -1946,7 +1944,7 @@
 
   function scannerState() {
     const checked = key => $$('#sig-choices [data-filter="' + key + '"][aria-pressed="true"]').map(button => button.value);
-    return { scope: $('#sig-scope').value, call: $('#sig-call').value, group: checked('group'), variant: checked('variant'),
+    return { scope: $('#sig-scope').value, call: $('#sig-call').value, variant: checked('variant'),
       rarity: checked('rarity'), min: $('#sig-min').valueAsNumber, max: $('#sig-max').valueAsNumber,
       badPrice: !!($('#sig-min').validity?.badInput || $('#sig-max').validity?.badInput),
       query: searchWords($('#sig-search').value), period: Number($('#sig-period').value),
@@ -1963,7 +1961,7 @@
     $('#sig-scope-note').textContent = state.scope === 'owned'
       ? 'Owned finishes · Raw NM prices only'
       : 'All finishes · Raw NM prices';
-    const activeFilters = state.group.length + state.rarity.length + state.variant.length + Number(Number.isFinite(state.min)) + Number(Number.isFinite(state.max));
+    const activeFilters = state.rarity.length + state.variant.length + Number(Number.isFinite(state.min)) + Number(Number.isFinite(state.max));
     $('#sig-filter-count').textContent = activeFilters ? '(' + activeFilters + ' active)' : '';
     $$('[data-sig-scope]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.sigScope === state.scope)));
     $$('[data-sig-view]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.sigView === state.view)));
@@ -2885,7 +2883,7 @@
       const finishLabel = printing == null && card?.alt_printing
         ? 'Confirm finish in Edit' : printing || (card ? 'Finish unavailable' : 'Catalog match needed');
       return `<article class="binder-card">
-        ${card ? `<button class="binder-art" type="button" data-key="${esc(it.key)}" data-printing="${esc(printing)}" data-sale-condition="${esc(it.cond || 'NM')}" aria-label="View ${esc(title)}">${cardArt(card)}</button>`
+        ${card ? `<button class="binder-art" type="button" data-item="${esc(it.id)}" data-key="${esc(it.key)}" data-printing="${esc(printing)}" data-sale-condition="${esc(it.cond || 'NM')}" aria-label="View ${esc(title)}">${cardArt(card)}</button>`
           : '<div class="binder-art noart"><span>Artwork unavailable</span></div>'}
         <div class="binder-card-info"><span class="binder-number">${esc(number)}</span><strong>${esc(title)}</strong>
           <span class="small muted">${esc(finishLabel)} · ${esc(state || 'Raw')}</span>
@@ -3291,29 +3289,9 @@
     }
   }
 
-  function watchButtonMarkup(card, printing, className = '') {
-    if (printing == null) return '';
-    const saved = !!watchedPrinting(card.id, printing);
-    const finish = printing || 'Default finish';
-    return `<button class="btn small watch-save ${className}" type="button" data-watch-save="${esc(card.id)}" data-printing="${esc(printing)}"
-      aria-pressed="${saved}" aria-label="${esc((saved ? 'Remove ' : 'Save ') + C.cardTitle(card.card_name, card.card_set_id) + ', ' + finish + (saved ? ' from Watchlist' : ' to Watchlist'))}"><span aria-hidden="true">${saved ? '★' : '☆'}</span> ${saved ? 'Saved' : 'Save'} · ${esc(finish)}</button>`;
-  }
-
-  function refreshWatchButtons() {
-    const keys = new Set(watchedCards().map(row => printingKey(row.id, row.printing)));
-    $$('[data-watch-save]').forEach(button => {
-      const saved = keys.has(printingKey(button.dataset.watchSave, button.dataset.printing));
-      const card = S.byKey[button.dataset.watchSave], finish = button.dataset.printing || 'Default finish';
-      button.setAttribute('aria-pressed', String(saved));
-      button.innerHTML = `<span aria-hidden="true">${saved ? '★' : '☆'}</span> ${saved ? 'Saved' : 'Save'} · ${esc(finish)}`;
-      button.setAttribute('aria-label', `${saved ? 'Remove' : 'Save'} ${card ? C.cardTitle(card.card_name, card.card_set_id) : 'card'}, ${finish} ${saved ? 'from' : 'to'} Watchlist`);
-    });
-  }
-
   function renderWatchEditor(card, reset = false) {
     const editor = $('#watch-editor');
     editor.hidden = catalogPrinting == null;
-    $('#catalog-watch-save').innerHTML = watchButtonMarkup(card, catalogPrinting);
     const saved = editor.hidden ? null : watchedPrinting(card.id, catalogPrinting, watchEditorKey);
     const key = editor.hidden ? null : saved?.key ?? printingKey(card.id, catalogPrinting);
     if (!reset && key === watchEditorKey) return;
@@ -3478,31 +3456,12 @@
     if (!saveUserRecords('watch', watchedCards().filter(row => String(row.key) !== String(key)))) return false;
     watchRun = null;
     updateWatchAlerts(raw => OQ_WATCHLIST.cleanState(raw, watchedCards()));
-    refreshWatchButtons();
     refreshWatchlist();
     return true;
   }
 
-  function toggleWatch(button) {
-    const card = S.byKey[button.dataset.watchSave], printing = button.dataset.printing;
-    if (!card || printing == null || ![card.printing, card.alt_printing?.printing].includes(printing)) return;
-    const key = printingKey(card.id, printing), saved = watchedPrinting(card.id, printing);
-    const ok = saved ? removeWatchTarget(saved.key) : saveUserRecords('watch', [...watchedCards(), {
-      key, id: String(card.id), name: card.card_name, number: card.card_set_id, set: card.set_name,
-      printing, targetMode: 'market', marketBuy: null, marketSell: null, buy: null, sell: null, addedAt: Date.now()
-    }]);
-    if (!ok) { $('#collection-storage-status').hidden = false; $('#collection-storage-status').textContent = 'Watchlist change could not be saved. Free browser storage and try again.'; return; }
-    refreshWatchButtons();
-    refreshWatchlist();
-    if ($('#catalog-dialog').open && catalogCardKey === String(card.id)) renderWatchEditor(card, true);
-  }
-
   function wireWatchlist() {
     const status = $('#watch-editor-status');
-    document.addEventListener('click', event => {
-      const button = event.target.closest('[data-watch-save]');
-      if (button) toggleWatch(button);
-    });
     on('#watch-target-mode', 'change', event => {
       const legacy = event.target.value === 'legacy';
       const form = $('#watch-form');
@@ -3535,7 +3494,7 @@
       }
       watchEditorKey = row.key;
       updateWatchAlerts(raw => OQ_WATCHLIST.cleanState(raw, watchedCards()));
-      renderWatchEditor(card, true); refreshWatchButtons(); refreshWatchlist();
+      renderWatchEditor(card, true); refreshWatchlist();
       status.textContent = 'Saved to Watchlist.';
     });
     on('#watch-remove', 'click', () => {
@@ -3924,7 +3883,7 @@
     if (!row || !(row.cardCount || row.productCount)) return;
     saveRouteEntry();
     if (S.setBrowse.key !== key) {
-      S.setBrowse = {key,info:row,kind:row.cardCount ? 'cards':'sealed',query:'',rarity:'',type:'',color:'',ownership:'',sort:'number',limit:CATALOG_PAGE};
+      S.setBrowse = {key,info:row,kind:row.cardCount ? 'cards':'sealed',query:'',rarity:'',type:'',color:'',sort:'number',limit:CATALOG_PAGE};
       S.routeScroll.set = 0;
     }
     switchTab('set');
@@ -3946,18 +3905,14 @@
       terms:searchWords([card.card_name,card.card_set_id,card.rulesText,card.subtypes,card.attribute].join(' '))}));
   }
 
-  function setChoices(groups) {
-    const codes = new Map();
-    for (const row of groups) codes.set(row.code, (codes.get(row.code) || 0) + 1);
-    return groups.map(row => {
-      const label = row.code + ' · ' + row.name;
-      return [row.key, codes.get(row.code) === 1 ? row.code : label, label];
-    });
-  }
-
   function filterGroup(key, title, options, selected = []) {
+    // Keep the most-used artwork choices on the last row, near Show results.
+    if (key === 'variant') {
+      const common = ['Alternate', 'Manga', 'Event Manga'];
+      options.sort(([a],[b]) => common.indexOf(a) - common.indexOf(b));
+    }
     if (key === 'rarity') {
-      const order = ['C','UC','R','SR','SP','SEC','L','TR','PR','DON'];
+      const order = ['DON','PR','TR','L','C','UC','R','SEC','SR','SP'];
       const rank = code => order.includes(code) ? order.indexOf(code) : order.length;
       options.sort(([a],[b]) => rank(a) - rank(b));
     }
@@ -3966,7 +3921,7 @@
       `<button type="button" class="filter-chip" data-filter="${esc(key)}" value="${esc(value)}" aria-pressed="${selected.includes(value)}"${hint ? ` title="${esc(hint)}" aria-label="${esc(hint)}"` : ''}>${esc(label)}</button>`).join('')}</div></fieldset>`;
   }
 
-  function browseOptions(prefix, rows, groups) {
+  function browseOptions(prefix, rows) {
     const state = prefix === 'set' ? S.setBrowse : S.searchBrowse;
     const distinct = values => [...new Set(values.filter(Boolean))].sort().map(value => [value,value]);
     const group = (key,title,options) => {
@@ -3979,13 +3934,11 @@
       return filterGroup(key,title,options,NAV.selected(state[key]));
     };
     $('#'+prefix+'-choices').innerHTML =
-      group('rarity','Rarity',distinct(rows.map(row=>row.badge.text))) +
-      group('variant','Artwork',distinct(rows.map(row=>NAV.treatment(row.badge)))) +
-      group('color','Color',distinct(rows.flatMap(row=>(row.card.card_color || '').split(/[,;/ ]+/)))) +
-      group('type','Card type',distinct(rows.map(row=>row.card.card_type))) +
       group('attribute','Attribute',distinct(rows.flatMap(row=>NAV.attributes(row.card)))) +
-      group('ownership','Collection',[['owned','Owned'],['missing','Missing'],['duplicates','2+ copies']]) +
-      (groups ? group('group','Sets',setChoices(groups)) : '');
+      group('type','Card type',distinct(rows.map(row=>row.card.card_type))) +
+      group('color','Color',distinct(rows.flatMap(row=>(row.card.card_color || '').split(/[,;/ ]+/)))) +
+      group('variant','Artwork',distinct(rows.map(row=>NAV.treatment(row.badge, row.card)))) +
+      group('rarity','Rarity',distinct(rows.map(row=>row.badge.text)));
   }
 
   function restoreBrowseControls(prefix, state) {
@@ -3998,16 +3951,10 @@
     if (prefix === 'catalog') state.includeText=$('#catalog-text').checked;
   }
 
-  function filterOwnership(matches, state, copies) {
-    const ownership = NAV.selected(state.ownership);
-    return ownership.length ? matches.filter(({row}) =>
-      ownership.some(choice => OQ_COMPLETION.matches(copies.get(String(row.card.id)) || 0, choice))) : matches;
-  }
-
   function renderCatalog() {
     ensureCatalogIndex();
-    const groups=NAV.libraryRows(S.cards,S.catalogGroups,S.products).filter(row=>row.cardCount);
-    browseOptions('catalog',S.catalogIndex,groups);
+    delete S.searchBrowse.group; // Ignore filters retained in pre-4.9.3 history entries.
+    browseOptions('catalog',S.catalogIndex);
     restoreBrowseControls('catalog',S.searchBrowse);
     catalogLimit=S.searchBrowse.limit;
     $('#catalog-date').textContent=catalogDate();
@@ -4025,7 +3972,7 @@
       ${copies ? `<span class="browse-owned is-owned">Owned · ${copies} ${copies === 1 ? "copy" : "copies"}</span>` : ''}
       <span class="catalog-tile-price">${card.market_price>0 ? E.money(card.market_price):'Unpriced'}</span></span></button>
       ${lastSoldReference(card, card.printing)}
-      <div class="catalog-watch-actions">${[...new Set([card.printing, card.alt_printing?.printing].filter(finish => finish != null))].map(finish => watchButtonMarkup(card, finish)).join('')}</div></article>`;
+      </article>`;
   }
 
   function renderBrowseGrid(prefix, matches, limit, append=false, copies=null) {
@@ -4040,7 +3987,7 @@
   function renderCatalogResults(append=false) {
     const state=S.searchBrowse;
     readBrowseControls('catalog',state);state.limit=catalogLimit;
-    const matches=filterOwnership(NAV.browseRows(S.catalogIndex || [],state),state,state.ownership?.length ? completionSnapshot().copies : null);
+    const matches=NAV.browseRows(S.catalogIndex || [],state);
     const count=$$('#catalog-choices [aria-pressed="true"]').length;
     $('#catalog-filter-count').textContent=count ? '('+count+')':'';
     $('#catalog-results-title').textContent=state.query ? 'Search results':'Cards';
@@ -4086,7 +4033,7 @@
     }
     if (state.kind!=='sealed') {
       const copies = completionSnapshot().copies;
-      const matches = filterOwnership(NAV.browseRows(baseCards,state),state,copies);
+      const matches = NAV.browseRows(baseCards,state);
       renderBrowseGrid('set',matches,state.limit,append,copies);
       return;
     }
@@ -4338,7 +4285,11 @@
       </ul>`;
   }
 
-  function openCatalogCard(key, printing, condition = 'NM') {
+  let preferredHolding;
+  function openCatalogCard(key, printing, condition = 'NM', itemId) {
+    preferredHolding = itemId;
+    $('#holding-editor').hidden = true;
+    $('#catalog-add').hidden = $('#catalog-ownership').hidden = false;
     if (!S.byKey[key]) return;
     catalogCardKey = key;
     catalogPrinting = printing;
@@ -4397,7 +4348,17 @@
     host.innerHTML = `
       ${!$('#catalog-call') ? `<div class="history-toolbar"><h3>Market analysis</h3><strong class="market-call" data-call="${esc(call.call)}">${esc(label)}</strong></div><p class="small">${esc(call.reason)}</p>` : ''}
       ${last ? `<div class="catalog-chart-call"><strong class="market-call" data-call="${esc(call.call)}">${esc(label)}</strong><span>${context?.gain != null ? pct(context.gain) + ' vs prior 30-day median' : '30-day median unavailable'}</span></div>` : ''}
-      <details class="small market-rules"><summary>Signal details &amp; sell references</summary>
+      <button class="insight-link" type="button" aria-haspopup="dialog">Signal &amp; sell references</button>
+      <dialog class="insight-sheet" aria-label="Signal details and sell references">
+      <div><h3>Signal details</h3>
+      <div class="insight-options" role="group" aria-label="Market information">
+        <button type="button" data-insight="summary" aria-pressed="true">Summary</button>
+        ${last ? '<button type="button" data-insight="rules" aria-pressed="false">Rules</button>' : ''}
+        ${call.market ? '<button type="button" data-insight="data" aria-pressed="false">Data</button>' : ''}
+        ${last ? '<button type="button" data-insight="net" aria-pressed="false">Fees</button>' : ''}
+      </div></div>
+      <div class="insight-content">
+      <div data-insight-page="summary">
       <p>${esc(call.reason)}</p>
       ${last ? `<section class="catalog-price-position" aria-label="Price position and Sell references">
         <h3>Price position</h3>
@@ -4410,15 +4371,17 @@
           <div><dt>Prior 30-day median</dt><dd>${reference(context?.median != null, context?.median)}</dd></div>
         </dl>
         <p class="small muted">High references use rolling 7-day medians, not the chart’s observed range high. Full recorded history is used regardless of the chart range.</p>
-        <details class="small market-rules"><summary>Reference definitions and coverage</summary>
+      </section>` : ''}
+      </div>
+      ${last ? `
+        <section data-insight-page="rules" hidden><h4>Reference definitions and coverage</h4>
           <p>The 30-day and 90-day high references are the highest rolling seven-day medians ending within their calendar windows. Each usable median needs at least four recorded quotes. The 30-day reference needs 35 elapsed history days and 24 quotes in the last 30 days. The 90-day reference needs 95 elapsed days and 72 quotes in the last 90 days.</p>
           <p>The prior 30-day median excludes the analyzed date and needs 24 distinct prior quotes. Historical-gain Sell starts at +15% with both high-reference guards; +20% is a stronger milestone. ${context?.median > 0 ? `+15% floor / +20% milestone: ${money(context.price15)} / ${money(context.price20)}.` : ''} Cent targets round up.</p>
           ${historicalExit ? `<p>Recorded coverage: ${historicalExit.quotes30} / 24 recent quotes, ${historicalExit.elapsedDays} / 35 elapsed days for the 30-day reference.${high90 ? ` ${high90.quotes90} / 72 recent quotes, ${high90.elapsedDays} / 95 elapsed days for the 90-day reference.` : ''} ${context ? `${context.priorQuotes} / 24 prior quotes for the prior median.` : ''}</p>` : ''}
           <p>References describe this exact finish as of ${esc(date)}. Quote freshness and sufficient history are separate checks. A current signal needs a quote from the last four UTC dates. Historical gain compares with the median, not your purchase price.</p>
-        </details>
-      </section>` : ''}
+        </section>` : ''}
       ${call.market ? `
-        <details class="small market-rules"><summary>Advanced analysis evidence</summary>
+        <section data-insight-page="data" hidden><h4>Advanced analysis evidence</h4>
         ${marketContextMarkup(call)}
         <dl class="market-evidence">
           <div><dt>Analyzed Market Price</dt><dd>${money(call.market)}</dd></div>
@@ -4443,31 +4406,32 @@
           <div><dt>Typical 90-day range</dt><dd>${range(call.recentRange)}</dd></div>
           <div><dt>Typical one-year range</dt><dd>${range(call.year)}</dd></div>` : ''}
         </dl>
-        <p class="muted">The prior 30-day median excludes the analyzed date and needs at least 24 distinct prior quotes. The 30-day and 90-day high references are the highest rolling seven-day medians whose endpoints fall in their respective calendar windows. Each usable median needs at least four quotes. Historical-gain Sell requires the rounded-up 15% floor and both high-reference guards; 20% marks a stronger historical gain.</p></details>` : ''}
+        <p class="muted">The prior 30-day median excludes the analyzed date and needs at least 24 distinct prior quotes. The 30-day and 90-day high references are the highest rolling seven-day medians whose endpoints fall in their respective calendar windows. Each usable median needs at least four quotes. Historical-gain Sell requires the rounded-up 15% floor and both high-reference guards; 20% marks a stronger historical gain.</p></section>` : ''}
       ${call.evidence === 'full' ? `
-        <details class="small market-rules">
-          <summary>What would change the call?</summary>
+        <section data-insight-page="rules" hidden><h4>What would change the call?</h4>
           <p><strong>Historical-gain Sell:</strong> ${call.priceContext?.price15 > 0 ? `Market Price of ${money(call.priceContext.price15)} or more, ` : 'At least 15% above the prior 30-day median, '}with enough history and no more than 5% below the 30-day high reference or 10% below the 90-day high reference. Prices above either reference qualify. Rise speed and the lowest listing do not affect this path.</p>
           <p><strong>Buy:</strong> ${esc(call.buyReason)} ${call.buyEligible ? `Buy at a Market Price of ${money(call.buy.price)} or less with momentum of +5% or higher. The qualifying listing range is ${range([call.buy.minListing, call.buy.maxListing])} at the latest Market Price.` : ''}</p>
           <p><strong>Original Sell path:</strong> ${esc(call.originalSellReason)} ${call.sell?.eligible ? `Sell at a Market Price of ${money(call.sell.price)} or more with momentum of −5% or lower. The qualifying listing range is ${range([call.sell.minListing, call.sell.maxListing])} at the latest Market Price.` : ''}</p>
           <p class="muted">Original Buy and Sell eligibility excludes C and UC; R requires $1 or more; other known printed rarities qualify at any positive price. All Sell paths also require a valid 30-day high reference with no more than a 5% decline, plus a valid 90-day high reference with no more than a 10% decline. Alternate-art stars do not change rarity eligibility. The percentile paths keep their distinct thresholds, trend, history, and listing checks.</p>
-        </details>` : ''}
-      ${call.earlyExit ? `<details class="small market-rules"><summary>Historical-gain and near-high Sell rules</summary>
+        </section>` : ''}
+      ${call.earlyExit ? `<section data-insight-page="rules" hidden><h4>Historical-gain and near-high Sell rules</h4>
         <p>Historical-gain Sell qualifies at least 15% above the prior 30-calendar-day median, which excludes the analyzed date and needs 24 distinct prior quotes. It uses the printed-rarity eligibility below, including positive sub-$1 prices for eligible rarities other than R. It needs valid 30-day and 90-day high references and Market Price at least 95% and 90% of those references, respectively. Prices above the references qualify. This path ignores rise speed and the lowest listing, including a missing listing. The 20% milestone is a stronger gain, not a separate call.</p>
         <p>Sell also qualifies when Market Price is at least $1 and within 0–5% below the highest rolling seven-day median over the last 30 calendar dates, including both boundaries. A price above that reference does not qualify for this path. The latest seven-day median may be flat, falling, or up to 2% above the previous week’s median. It needs 35 elapsed history days, at least 24 quotes in the last 30 days, and at least four quotes in each usable seven-day window. Every Sell path additionally needs 95 elapsed history days, at least 72 actual quotes in the last 90 days, and Market Price no more than 10% below the highest rolling seven-day median over those 90 endpoint dates. Missing 90-day coverage cannot pass this guard. One qualifying snapshot confirms the signal; it remains Sell only while the conditions hold.</p>
         <p>These rules reflect a preference for taking a historical gain or selling near historical highs. Sell does not predict an imminent decline, and gain versus the median is not profit on your purchase.</p>
-        <p>Both paths exclude C and UC; R requires $1 or more; SR, SEC, SP, TR, L, PR, and DON qualify at any positive price (the near-high path also requires $1). They need a quote from the last four UTC dates and do not use acquisition cost, vendor offers, or fees. Historical-gain Sell takes priority, followed by near-high Sell, then the existing percentile rules. ${call.earlyExit.ready ? '' : 'This finish does not yet have enough recent history for these paths.'}</p></details>` : ''}
+        <p>Both paths exclude C and UC; R requires $1 or more; SR, SEC, SP, TR, L, PR, and DON qualify at any positive price (the near-high path also requires $1). They need a quote from the last four UTC dates and do not use acquisition cost, vendor offers, or fees. Historical-gain Sell takes priority, followed by near-high Sell, then the existing percentile rules. ${call.earlyExit.ready ? '' : 'This finish does not yet have enough recent history for these paths.'}</p></section>` : ''}
       ${last ? `
-        <details class="small market-rules">
-          <summary>Online sale proceeds (optional)</summary>
+        <section data-insight-page="net" hidden><h4>Online sale proceeds (optional)</h4>
           <div class="market-evidence">
             <label class="fld"><span>Sale price ($)</span><input data-sale type="number" min="0.01" step="0.01" value="${(last[1] / 100).toFixed(2)}"></label>
             <label class="fld"><span>Your shipping cost ($)</span><input data-shipping type="number" min="0" step="0.01" value="${(OQ_MARKET.defaultShipping / 100).toFixed(2)}"></label>
           </div>
           <p>Estimated net <strong data-net aria-live="polite"></strong></p>
           <p class="muted">One US Marketplace Level 1–4 sale with seller-paid shipping, before buyer tax. <a href="https://help.tcgplayer.com/hc/en-us/articles/201357836-TCGplayer-Fees" target="_blank" rel="noopener noreferrer">TCGplayer fee schedule</a></p>
-        </details>` : ''}
-      <details class="small market-rules"><summary>About this signal</summary><p class="muted">Buy, Sell, and Hold use Market Price history and do not guarantee a future price. Being past the exit window does not predict a recovery. Sales volume, condition-specific quotes, and time to sell are unavailable. <a href="MARKET-BACKTEST.md" target="_blank" rel="noopener noreferrer">Earlier research</a> used different rules and does not independently validate this guarded exit window.</p></details></details>`;
+        </section>` : ''}
+      <section data-insight-page="rules" hidden><h4>About this signal</h4><p class="muted">Buy, Sell, and Hold use Market Price history and do not guarantee a future price. Being past the exit window does not predict a recovery. Sales volume, condition-specific quotes, and time to sell are unavailable. <a href="MARKET-BACKTEST.md" target="_blank" rel="noopener noreferrer">Earlier research</a> used different rules and does not independently validate this guarded exit window.</p></section>
+      </div>
+      <button class="btn primary insight-done" type="button">Done</button>
+      </dialog>`;
     if (!last) return;
     const sale = host.querySelector('[data-sale]');
     const shipping = host.querySelector('[data-shipping]');
@@ -4530,7 +4494,12 @@
     }, 2200);
   }
 
+  function catalogHoldings() {
+    return liveCols().flatMap(col => itemsIn(col.id)).filter(it => String(it.key) === catalogCardKey);
+  }
+
   function renderCatalogOwnership(message = '') {
+    $('#holding-edit').hidden = !$('#holding-editor').hidden || !catalogHoldings().length;
     if (catalogFeedbackKey !== catalogFeedbackIdentity()) clearCatalogFeedback();
     const card = S.byKey[catalogCardKey];
     const printing = catalogPrinting ?? card?.printing;
@@ -4548,6 +4517,108 @@
       : printing == null ? 'Refresh card data to identify an available finish before adding.'
       : count ? `${label} · ${count} in this binder · Raw near-mint copies`
       : `${label} · Adds raw near-mint copies.`);
+  }
+
+  function editableHolding(holdings, lotId, original, disk, binder) {
+    const it = holdings.find(item => String(item.id) === lotId);
+    if (!it || !binder || JSON.stringify(it) !== original ||
+        JSON.stringify(disk.items.find(item => item.id === it.id)) !== original ||
+        !C.live(disk.cols).some(col => sameBinder(col.id, binder.id))) return null;
+    return it;
+  }
+
+  function wireHoldingEditor() {
+    const field = name => $('#holding-' + name);
+    const lot = field('lot'), form = field('editor');
+    const options = values => [...new Set(values)].map(value => [value, value]);
+    let original;
+
+    function updateGrade() {
+      const graded = !!field('grader').value;
+      field('grade').parentElement.hidden = !graded;
+      field('condition').parentElement.hidden = graded;
+      field('value').placeholder = graded ? 'Unpriced' : 'Market price';
+    }
+
+    function loadLot() {
+      const it = catalogHoldings().find(item => String(item.id) === lot.value);
+      if (!it) return finish('Holding unavailable.');
+      original = JSON.stringify(it);
+      const card = S.byKey[it.key], printing = holdingPrinting(it) || '';
+      catalogOptions(field('binder'), liveCols().map(col => [col.id, col.name]));
+      catalogOptions(field('finish'), [...new Set([printing,card.printing,card.alt_printing?.printing])]
+        .filter(value => value != null).map(value => [value, value || 'Unspecified']));
+      catalogOptions(field('grader'), [['','Raw'], ...options([...D.GRADERS, it.grader].filter(Boolean))]);
+      catalogOptions(field('grade'), options([10,9.5,9,8.5,8,7,6,5,4,3,2,1,it.grade].filter(Boolean).map(String)));
+      catalogOptions(field('condition'), options([...D.CONDITIONS.map(c => c.code), it.cond].filter(Boolean)));
+      const values = {binder:it.colId, finish:printing, qty:C.qtyOf(it), src:it.src || 'pull',
+        grader:it.grader || '', grade:it.grade || 10, condition:it.cond || 'NM',
+        paid:C.amount(it.paid) ?? '', value:C.amount(it.value) ?? ''};
+      for (const [key,value] of Object.entries(values)) field(key).value = value;
+      updateGrade();
+    }
+
+    function finish(message = '') {
+      form.hidden = true;
+      $('#catalog-add').hidden = $('#catalog-ownership').hidden = false;
+      renderCatalogOwnership(message);
+      if (!field('edit').hidden) field('edit').focus({preventScroll:true});
+    }
+
+    function save(remove) {
+      const disk = collectionState().rows;
+      const binder = liveCols().find(col => sameBinder(col.id, field('binder').value));
+      const it = editableHolding(catalogHoldings(), lot.value, original, disk, binder);
+      if (!it) {
+        finish('Holding or binder changed. Reopen the editor to try again.');
+        return;
+      }
+      if (remove) {
+        const source = liveCols().find(col => sameBinder(col.id, it.colId));
+        if (!confirm('Remove ' + C.qtyOf(it) + (C.qtyOf(it) === 1 ? ' copy' : ' copies') + ' from ' + source.name + '?')) return;
+        it.deleted = 1;
+      } else {
+        Object.assign(it, {colId:binder.id, qty:field('qty').valueAsNumber,
+          printing:field('finish').value || null, src:field('src').value,
+          grader:field('grader').value, grade:field('grader').value ? field('grade').value : '',
+          cond:field('condition').value, paid:C.amount(field('paid').value), value:C.amount(field('value').value)});
+      }
+      it.updatedAt = Date.now();
+      if (!persistCollection()) return finish('Changes could not be saved.');
+      preferredHolding = remove ? null : lot.value;
+      clearCatalogFeedback();
+      if (!remove) {
+        $('#catalog-binder').value = binder.id;
+        catalogPrinting = holdingPrinting(it);
+        catalogSaleCondition = it.cond;
+      }
+      if (['collection','set','catalog','signals'].includes(S.tab)) renderActive();
+      renderCatalogCard();
+      finish(remove ? 'Holding removed.' : 'Saved in ' + binder.name + ' · ×' + it.qty);
+    }
+
+    field('edit').addEventListener('click', () => {
+      const rows = catalogHoldings();
+      const selected = rows.find(it => String(it.id) === preferredHolding) ||
+        rows.find(it => sameBinder(it.colId, $('#catalog-binder').value) && holdingPrinting(it) === catalogPrinting) ||
+        rows.find(it => holdingPrinting(it) === catalogPrinting) || rows[0];
+      if (!selected) return finish('Holding unavailable.');
+      catalogOptions(lot, rows.map((it,i) => [it.id, [
+        (i+1) + '. ' + liveCols().find(col => sameBinder(col.id,it.colId)).name,
+        holdingPrinting(it), C.isGraded(it) ? it.grader + ' ' + it.grade : it.cond, '×' + C.qtyOf(it),
+        C.amount(it.paid) == null ? '' : E.money(it.paid,2) + ' paid'
+      ].filter(Boolean).join(' · ')]));
+      lot.value = selected.id;
+      field('edit').hidden = $('#catalog-add').hidden = $('#catalog-ownership').hidden = true;
+      form.hidden = false;
+      loadLot();
+      form.scrollIntoView({block:'nearest'});
+    });
+    lot.addEventListener('change', loadLot);
+    field('grader').addEventListener('change', updateGrade);
+    field('cancel').addEventListener('click', () => finish());
+    field('remove').addEventListener('click', () => save(true));
+    form.addEventListener('submit', event => { event.preventDefault(); save(false); });
   }
 
   function wireArtworkViewer() {
@@ -5043,7 +5114,7 @@
       });
       on('#'+prefix+'-clear','click',()=>{
         const state=prefix==='set' ? S.setBrowse : S.searchBrowse;
-        for (const key of ['group','rarity','variant','type','color','attribute','ownership']) state[key]=[];
+        for (const key of ['rarity','variant','type','color','attribute']) state[key]=[];
         for (const button of $$(choices+' [aria-pressed="true"]')) button.setAttribute('aria-pressed','false');
         refresh();
       });
@@ -5126,6 +5197,38 @@
       oqCategory:S.libraryCategory,oqScroll:window.scrollY || 0};
   }
 
+  // Charts also appear inside other dialogs. Back must only dismiss the top sheet.
+  function wireInsights() {
+    let current = null;
+    document.addEventListener('click', event => {
+      const trigger = event.target.closest('.insight-link');
+      if (trigger && !current) {
+        const sheet = trigger.nextElementSibling;
+        current = sheet;
+        sheet.showModal();
+        $('.insight-content', sheet).scrollTop = 0;
+        window.history.pushState({ ...window.history.state, oqInsight: true }, '', location.href);
+        sheet.addEventListener('close', () => {
+          if (current === sheet && !sheet.open) window.history.back();
+        }, { once: true });
+        return;
+      }
+      if (!current) return;
+      if (event.target.closest('.insight-done')) current.close();
+      const option = event.target.closest('[data-insight]');
+      if (!option) return;
+      for (const button of $$('[data-insight]', current)) button.setAttribute('aria-pressed', String(button === option));
+      for (const item of $$('[data-insight-page]', current)) item.hidden = item.dataset.insightPage !== option.dataset.insight;
+      $('.insight-content', current).scrollTop = 0;
+    });
+    window.addEventListener('popstate', event => {
+      if (!current) return;
+      event.stopImmediatePropagation();
+      current.close();
+      current = null;
+    }, true);
+  }
+
   function wireSlidePanels() {
     let current = null;
     function closePanel() {
@@ -5189,7 +5292,7 @@
   function saveRouteEntry() {
     if (['catalog','set'].includes(S.tab)) readBrowseControls(S.tab==='set' ? 'set':'catalog',S.tab==='set' ? S.setBrowse:S.searchBrowse);
     S.routeScroll[S.tab]=window.scrollY || 0;
-    if (window.history?.state?.oqPanel) return;
+    if (window.history?.state?.oqPanel || window.history?.state?.oqInsight) return;
     if (window.history?.state?.oqRoute && !(window.history.state.oqScanDetail && $('#scan-dialog').open)) window.history.replaceState(routeSnapshot(),'',location.href);
   }
 
@@ -5307,6 +5410,7 @@
 
   function wire() {
     wireSelectLabels();
+    wireInsights();
     wireSlidePanels(); // Handle modal Back before restoring the previous page.
     const tabs = $$('#tabs button');
     tabs.forEach(button => { if (button.dataset.tab) button.addEventListener('click', () => switchTab(button.dataset.tab)); });
@@ -5332,7 +5436,7 @@
     window.addEventListener('popstate', event => {
       const entry=event.state || {};
       // Forward navigation cannot recreate a dismissed camera session.
-      if (entry.oqScanDetail || entry.oqPanel) window.history.replaceState({ ...entry, oqScanDetail: false, oqPanel: null }, '', location.href);
+      if (entry.oqScanDetail || entry.oqPanel || entry.oqInsight) window.history.replaceState({ ...entry, oqScanDetail: false, oqPanel: null, oqInsight: false }, '', location.href);
       S.catalogReturn=entry.oqReturn || 'library';
       if (entry.oqSet) S.setBrowse={...entry.oqSet};
       if (entry.oqSearch) S.searchBrowse={...entry.oqSearch};
@@ -5361,7 +5465,7 @@
     });
     on('#binder-gallery', 'click', event => {
       const button = event.target.closest('[data-key]');
-      if (button) openCatalogCard(button.dataset.key, button.dataset.printing, button.dataset.saleCondition);
+      if (button) openCatalogCard(button.dataset.key, button.dataset.printing, button.dataset.saleCondition, button.dataset.item);
     });
     on('#tabs', 'keydown', event => {
       const index = tabs.indexOf(event.target);
@@ -5377,6 +5481,7 @@
       switchTab('library');
     });
     wireCatalog();
+    wireHoldingEditor();
     wireTransactions();
 
     on('#rip-set', 'change', e => {
@@ -5428,7 +5533,7 @@
     });
     on('#col-tbl', 'click', e => {
       const button = e.target.closest('button[data-key]');
-      if (button) openCatalogCard(button.dataset.key, button.dataset.printing, button.dataset.saleCondition);
+      if (button) openCatalogCard(button.dataset.key, button.dataset.printing, button.dataset.saleCondition, button.closest('tr').dataset.id);
     });
     on('#col-new', 'click', () => {
       const name = prompt('Name this binder', 'New binder');
@@ -5653,7 +5758,6 @@
           if (collectionStorageReady) backup.change();
           if (['collection', 'signals', 'watchlist', 'library', 'set', 'catalog'].includes(S.tab)) renderActive();
           if ($('#catalog-dialog').open) { renderCatalogOwnership(); renderWatchEditor(S.byKey[catalogCardKey], true); }
-          refreshWatchButtons();
         });
         wired = true;
         document.addEventListener('visibilitychange', () => { if (!document.hidden && collectionStorageReady) backup.refresh(); });

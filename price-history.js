@@ -408,13 +408,17 @@ const OQ_HISTORY = (() => {
       <div class="history-dates small muted" aria-hidden="true" hidden><span></span><span></span></div>
       <div class="history-stats" hidden></div>
       <p class="history-week small" hidden></p>
-      <details class="history-more" hidden>
-        <summary>Compare periods &amp; chart details</summary>
+      <button class="history-more insight-link" type="button" aria-haspopup="dialog" hidden>Compare periods</button>
+      <dialog class="insight-sheet" aria-label="Compare periods and chart details">
+        <h3>Compare periods</h3>
+        <div class="insight-content">
         <section class="history-comparison" aria-label="Historical price comparisons" hidden></section>
         <p class="history-trend small" hidden></p>
         <p class="history-hint small muted" hidden>Tap or drag sideways to inspect. Keyboard: ← →, Home, End.</p>
         <p class="history-legend small muted" hidden></p>
-      </details>`;
+        </div>
+        <button class="btn primary insight-done" type="button">Done</button>
+      </dialog>`;
     container.replaceChildren(root);
     const status = root.querySelector('.history-status'), canvas = root.querySelector('canvas');
     const dates = root.querySelector('.history-dates'), stats = root.querySelector('.history-stats');

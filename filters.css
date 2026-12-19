@@ -43,3 +43,21 @@ dialog.chip-sheet[open] { grid-template-rows:auto minmax(0,1fr) auto; grid-templ
   .chip-sheet .filter-chip { padding-inline:6px; }
 }
 .v4-shell #sig-filter-panel .market-filter-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-bottom:14px; }
+
+/* Place frequent filters and actions inside the lower right thumb area. */
+@media (max-width:760px) {
+  .chip-sheet > header { padding:4px 10px 4px 16px; justify-content:space-between; }
+  .chip-sheet header > [data-panel-close] { order:1; }
+  .chip-sheet header > [data-panel-close]::before {
+    content:""; width:20px; height:20px; border:0; transform:none;
+    background:linear-gradient(45deg,transparent 46%,currentColor 46% 54%,transparent 54%),
+               linear-gradient(-45deg,transparent 46%,currentColor 46% 54%,transparent 54%);
+  }
+  .chip-sheet .panel-b { padding-block:10px 4px; }
+  .chip-sheet .chip-options { justify-content:flex-end; }
+  .chip-sheet legend { margin-left:auto; }
+  .chip-sheet .filter-chip { min-height:40px; }
+  .chip-sheet .filter-chip[data-filter="rarity"] { flex:0 0 17%; }
+  .chip-sheet .filter-actions { justify-content:flex-end; }
+  .chip-sheet .filter-actions .primary { flex:0 1 56%; }
+}

@@ -9,7 +9,13 @@ const OQ_NAV = (() => {
     .replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, ' ').trim();
   // Some source DON records use their product ID when no printed number exists.
   const printedNumber = card => /^[A-Z]{1,5}\d{0,2}-\d{3}$/i.test(card.card_set_id || '') ? card.card_set_id : '';
-  function treatment(badge) {
+  // TCGplayer labels these Event Manga prints as Parallel or Alternate Art.
+  // Match products, since regulars and reprints share their collector numbers.
+  const eventManga = new Set([617054,632377,632453,632493,643769,643797,
+    653833,653834,653835,653836,657341,670874,670875,685428,685475,696100,711425,734013]);
+  function treatment(badge, card) {
+    if (card?.card_type === 'Event' && (eventManga.has(Number(card.id)) ||
+        /\((?:Event Manga|Manga Event|Manga)\)/i.test(card.card_name))) return 'Event Manga';
     if (badge.tone === 'MANGA') return 'Manga';
     if (badge.tone === 'GOLD' || badge.tone === 'SILVER') return badge.tone === 'GOLD' ? 'Gold' : 'Silver';
     if (badge.star) return 'Alternate';
@@ -26,7 +32,7 @@ const OQ_NAV = (() => {
       const card = row.card;
       if (groups.length && !groups.some(key => matchesGroup(card, key)) ||
           rarities.length && !rarities.includes(row.badge.text || row.badge.label) ||
-          variants.length && !variants.includes(treatment(row.badge)) ||
+          variants.length && !variants.includes(treatment(row.badge, card)) ||
           types.length && !types.includes(card.card_type) ||
           colors.length && !words(card.card_color).split(' ').some(color => colors.includes(color)) ||
           attacks.length && !attributes(card).some(attack => attacks.includes(attack))) return [];

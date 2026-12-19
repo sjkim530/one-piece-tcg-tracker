@@ -40,7 +40,7 @@ test('sealed renderer only shows the selected exact group and validates outgoing
     {id:'b',groupId:'b',name:'Other group',market_price:4},
     {id:'c',groupId:'a',name:'C Box',market_price:7,buy_url:'https://www.tcgplayer.com/product/123'}]};
   const context=vm.createContext({NAV,S,$,$$:()=>[],readBrowseControls(){},searchWords:NAV.words,esc:v=>String(v??'').replace(/"/g,'&quot;'),E:{money:v=>'$'+v}});
-  vm.runInContext(app.slice(app.indexOf('  function filterOwnership('),app.indexOf('  function renderCatalog()'))+app.slice(app.indexOf('  function renderSetResults('),app.indexOf('  function renderCatalogCard('))+';this.render=renderSetResults;',context);
+  vm.runInContext(app.slice(app.indexOf('  function renderSetResults('),app.indexOf('  function renderCatalogCard('))+';this.render=renderSetResults;',context);
   context.render();const html=$('#set-grid').innerHTML;
   assert.match(html,/A Box/);assert.match(html,/Unpriced/);assert.match(html,/C Box/);
   assert.doesNotMatch(html,/Other group|javascript:|\$0/);assert.match(html,/rel="noopener noreferrer"/);
@@ -79,7 +79,7 @@ test('empty set tabs distinguish absent catalog listings, failed groups and filt
   const context=vm.createContext({NAV,S,$,$$:()=>[],readBrowseControls(){},searchWords:NAV.words,esc:String,E:{money:String},
     OQ_COMPLETION:require('./collection-progress'),completionSnapshot:()=>({copies:new Map()}),
     renderBrowseGrid(prefix,matches){$('#set-grid').innerHTML=matches.length ? 'Cards':'Filtered-out matches';}});
-  vm.runInContext(app.slice(app.indexOf('  function filterOwnership('),app.indexOf('  function renderCatalog()'))+app.slice(app.indexOf('  function renderSetResults('),app.indexOf('  function renderCatalogCard('))+';this.render=renderSetResults;',context);
+  vm.runInContext(app.slice(app.indexOf('  function renderSetResults('),app.indexOf('  function renderCatalogCard('))+';this.render=renderSetResults;',context);
   context.render();assert.match($('#set-grid').innerHTML,/No card listings available/);assert.match($('#set-grid').innerHTML,/Sealed tab/);
   S.catalogGroups[0].failed=true;context.render();assert.match($('#set-grid').innerHTML,/could not refresh/);
   S.catalogGroups[0].failed=false;S.cards=[{id:'card',groupId:'a'}];S.catalogIndex=[row('card','OP01-001','Luffy',{groupId:'a'})];S.products=[];
@@ -103,7 +103,7 @@ test('catalog refresh keeps active choices visible and removes obsolete filters 
   const state = {rarity: ['SP'], query: ''};
   const panel = {};
   const context = vm.createContext({NAV, S: {setBrowse:state}, $:()=>panel, esc:String});
-  vm.runInContext(app.slice(app.indexOf('  function setChoices('),app.indexOf('  function restoreBrowseControls(')),context);
+  vm.runInContext(app.slice(app.indexOf('  function filterGroup('),app.indexOf('  function restoreBrowseControls(')),context);
   context.browseOptions('set', []);
   assert.deepEqual(state.rarity, ['SP']);
   const cards = [{...fixtures[0], badge:{text:'SR'}}];
@@ -115,4 +115,15 @@ test('catalog refresh keeps active choices visible and removes obsolete filters 
   context.browseOptions('set', cards);
   assert.deepEqual([...state.rarity], ['SR']);
   assert.match(panel.innerHTML, /value="SR" aria-pressed="true"/);
+});
+
+test('Event Manga distinguishes specific alternate and parallel prints from regulars and other Event art',()=>{
+  const events=[653834,634303,617054,685430,734013].map((id,i)=>({
+    ...row(id,['OP09-057','OP09-057','OP10-019','OP15-078','OP18-096'][i],
+      i===1?'Cross Guild (Reprint)':'Card (Alternate Art)', {card_type:'Event'}),
+    badge:{text:'R',star:i!==1}
+  }));
+  const hits=NAV.browseRows(events,{variant:['Event Manga']});
+  assert.deepEqual(hits.map(x=>x.row.card.id),[653834,617054,734013]);
+  assert.equal(NAV.browseRows(events,{variant:['Event Manga','Alternate']}).length,4);
 });

@@ -41,8 +41,8 @@
 <link rel="apple-touch-icon" sizes="180x180" href="icons/jolly-roger-apple-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/jolly-roger-192.png">
 
-<link rel="stylesheet" href="styles.css?v=4.9.2">
-<link rel="stylesheet" href="filters.css?v=4.9.2">
+<link rel="stylesheet" href="styles.css?v=4.9.3">
+<link rel="stylesheet" href="filters.css?v=4.9.3">
 </head>
 <body class="v4-shell" data-page="library">
 
@@ -128,7 +128,7 @@
       <label class="browse-local-search"><span class="visually-hidden">Search this set</span><input id="set-query" type="search" placeholder="Search this set by name or number" autocomplete="off"></label>
       <div class="panel-links filter-link" id="set-filters"><button type="button" class="panel-link" data-panel="set-filter-panel" aria-haspopup="dialog"><strong>Filters</strong><span id="set-filter-count"></span></button></div>
       <dialog class="slide-panel filter-panel chip-sheet" id="set-filter-panel" aria-labelledby="set-filter-panel-title">
-        <header><button type="button" data-panel-close aria-label="Back" autofocus></button><h2 id="set-filter-panel-title">Set filters</h2></header>
+        <header><button type="button" data-panel-close aria-label="Close filters" autofocus></button><h2 id="set-filter-panel-title">Set filters</h2></header>
         <div class="panel-b" id="set-choices"></div>
         <footer class="filter-actions"><button class="btn" id="set-clear" type="button">Reset</button>
           <button type="button" class="btn primary" data-panel-close>Show results</button></footer>
@@ -151,7 +151,7 @@
       <div class="catalog-browser">
       <div class="panel-links filter-link"><button type="button" class="panel-link" data-panel="catalog-filter-panel" aria-haspopup="dialog"><strong>Filters</strong><span id="catalog-filter-count"></span></button></div>
       <dialog class="slide-panel filter-panel chip-sheet" id="catalog-filter-panel" aria-labelledby="catalog-filter-panel-title">
-        <header><button type="button" data-panel-close aria-label="Back" autofocus></button><h2 id="catalog-filter-panel-title">Search filters</h2></header>
+        <header><button type="button" data-panel-close aria-label="Close filters" autofocus></button><h2 id="catalog-filter-panel-title">Search filters</h2></header>
         <div class="panel-b" id="catalog-choices"></div>
         <footer class="filter-actions"><button class="btn" id="catalog-clear" type="button">Reset</button>
           <button type="button" class="btn primary" data-panel-close>Show results</button></footer>
@@ -226,6 +226,24 @@
         <p id="catalog-reason">Checking this finish’s Market Price history…</p>
         <p class="small muted" id="catalog-analysis-date"></p>
       </section>
+      <button class="btn" type="button" id="holding-edit" hidden>Edit holdings</button>
+      <form id="holding-editor" hidden>
+        <label class="fld"><span>Holding to edit</span><select id="holding-lot"></select></label>
+        <div class="grid g-2">
+          <label class="fld"><span>Binder</span><select id="holding-binder" required></select></label>
+          <label class="fld"><span>Quantity</span><input id="holding-qty" type="number" required min="1" max="9999" step="1"></label>
+          <label class="fld"><span>Finish</span><select id="holding-finish"></select></label>
+          <label class="fld"><span>Acquired</span><select id="holding-src"><option value="buy">Bought</option><option value="pull">Pulled</option></select></label>
+          <label class="fld"><span>Grading</span><select id="holding-grader"></select></label>
+          <label class="fld"><span>Grade</span><select id="holding-grade"></select></label>
+          <label class="fld"><span>Condition</span><select id="holding-condition"></select></label>
+          <label class="fld"><span>Paid per copy ($)</span><input id="holding-paid" type="number" min="0" max="1000000" step="0.01" placeholder="Optional"></label>
+          <label class="fld"><span>Value per copy ($)</span><input id="holding-value" type="number" min="0" max="1000000" step="0.01"></label>
+          <button class="btn" type="button" id="holding-cancel">Cancel</button>
+          <button class="btn primary" type="submit">Save changes</button>
+        </div>
+        <button class="btn ghost small" id="holding-remove" type="button">Remove holding</button>
+      </form>
       <form id="catalog-add">
         <label class="fld"><span>Binder</span><select id="catalog-binder" required></select></label>
         <label class="fld"><span>Quantity</span><input id="catalog-quantity" type="number" value="1" min="1" max="9999" step="1" required></label>
@@ -235,7 +253,7 @@
         <p class="small" id="catalog-add-status" role="status" aria-live="polite" aria-atomic="true"></p>
       </form>
       <p class="small muted" id="catalog-ownership" role="status"></p>
-      <div id="catalog-watch-save"></div>
+
       <button class="btn small" id="catalog-log-transaction" type="button">Log transaction</button>
       <p class="small" id="catalog-transaction-status" role="status"></p>
       <div class="segmented" id="card-sections" role="group" aria-label="Card details">
@@ -603,7 +621,7 @@
         <button type="button" class="btn ghost" id="sig-clear">Clear all</button></div>
       <div class="panel-links filter-link"><button type="button" class="panel-link" data-panel="sig-filter-panel" aria-haspopup="dialog"><strong>Filters</strong><span id="sig-filter-count"></span></button></div>
       <dialog class="slide-panel filter-panel chip-sheet" id="sig-filter-panel" aria-labelledby="sig-filter-panel-title">
-        <header><button type="button" data-panel-close aria-label="Back" autofocus></button><h2 id="sig-filter-panel-title">Market filters</h2></header>
+        <header><button type="button" data-panel-close aria-label="Close filters" autofocus></button><h2 id="sig-filter-panel-title">Market filters</h2></header>
         <div class="panel-b"><div class="market-filter-grid">
           <label class="fld"><span>Minimum price ($)</span><input id="sig-min" type="number" min="0" step="0.01" placeholder="0"></label>
           <label class="fld"><span>Maximum price ($)</span><input id="sig-max" type="number" min="0" step="0.01" placeholder="Any"></label>
@@ -758,17 +776,17 @@ if ('serviceWorker' in navigator) {
 <script src="engine.js?v=2.13.0"></script>
 <script src="collection.js?v=3.7.5"></script>
 <script src="source.js?v=4.1.0"></script>
-<script src="price-history.js?v=4.9.0"></script>
+<script src="price-history.js?v=4.9.3"></script>
 <script src="last-sold.js?v=4.8.0"></script>
 <script src="market-analysis.js?v=3.16.0"></script>
 <script src="watchlist.js?v=4.6.0"></script>
-<script src="market-dashboard.js?v=4.9.2"></script>
+<script src="market-dashboard.js?v=4.9.3"></script>
 <script src="card-scan.js?v=3.9.0"></script>
 <script src="scan-vision.js?v=3.9.0"></script>
 <script src="transactions.js?v=4.5.0"></script>
 <script src="backup.js?v=4.6.0"></script>
-<script src="navigation.js?v=4.9.2"></script>
+<script src="navigation.js?v=4.9.3"></script>
 <script src="collection-progress.js?v=4.5.0"></script>
-<script src="app.js?v=4.9.2"></script>
+<script src="app.js?v=4.9.3"></script>
 </body>
 </html>

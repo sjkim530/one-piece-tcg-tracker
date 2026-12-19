@@ -209,7 +209,7 @@ function appHarness(watches = [modern()]) {
     catalogCardKey: '1', catalogPrinting: 'Foil', watchEditorKey: null, watchRun: null,
     printingKey: W.keyFor, watchMoney: cents => cents == null ? '—' : '$' + (cents / 100).toFixed(2) });
   const block = source.slice(source.indexOf('  function watchedCards()'), source.indexOf('  const compConditions'));
-  vm.runInContext(block + ';this.api={refreshWatchlist,readWatchAlerts,updateWatchAlerts,removeWatchTarget,toggleWatch,renderWatchEditor,wireWatchlist};', context);
+  vm.runInContext(block + ';this.api={refreshWatchlist,readWatchAlerts,updateWatchAlerts,removeWatchTarget,renderWatchEditor,wireWatchlist};', context);
   return { $, S, context, api: context.api, requests, storage, handlers, disk: () => disk,
     submit() { handlers.get('#watch-form:submit')({ preventDefault() {}, currentTarget: $('#watch-form') }); },
     changeMode(mode) { $('#watch-form').elements.mode.value = mode; handlers.get('#watch-target-mode:change')({ target: { value: mode } }); },
@@ -254,28 +254,23 @@ test('alert persistence failure keeps baseline retryable and latest disk read/di
   assert.equal(h.writes(), count);
 });
 
-test('one-tap exact finish persists targetless rows, preserves holdings/transaction identity and rolls back failure', () => {
+test('Targets editor persists targetless rows, preserves holdings/transaction identity and rolls back failure', () => {
   const h = appHarness([]), before = copy(h.disk());
-  h.api.toggleWatch({ dataset: { watchSave: '1', printing: 'Normal' } });
+  h.api.wireWatchlist(); h.context.catalogPrinting = 'Normal'; h.api.renderWatchEditor(h.S.byKey['1'], true); h.submit();
   assert.equal(h.disk().watch.length, 1); assert.equal(h.disk().watch[0].printing, 'Normal');
   assert.equal(h.disk().watch[0].marketBuy, null); assert.equal(h.disk().watch[0].buy, null);
   assert.deepEqual(h.disk().rows, before.rows); assert.equal(h.disk().backupId, before.backupId);
-  h.fail(true); h.api.toggleWatch({ dataset: { watchSave: '1', printing: 'Foil' } });
+  h.fail(true); h.context.catalogPrinting = 'Foil'; h.api.renderWatchEditor(h.S.byKey['1'], true); h.submit();
   assert.equal(h.disk().watch.length, 1);
-  assert.match(h.$('#collection-storage-status').textContent, /could not be saved/);
-  h.api.toggleWatch({ dataset: { watchSave: '1', printing: 'Unknown' } });
-  assert.equal(h.disk().watch.length, 1);
+  assert.match(h.$('#watch-editor-status').textContent, /Could not save/);
 });
 
-test('save buttons are sibling controls per exact finish with accessible saved state', () => {
+test('browse cards have no quick-save controls', () => {
   const h = appHarness();
   vm.runInContext(source.slice(source.indexOf('  function browseCardTile('), source.indexOf('  function renderBrowseGrid(')) + ';this.tile=browseCardTile;', h.context);
   h.context.NAV = { printedNumber: () => 'OP01-001' }; h.context.E.cardKey = card => card.id;
   const markup = h.context.tile({ card: h.S.byKey['1'], title: 'Luffy' });
-  assert.equal((markup.match(/data-watch-save=/g) || []).length, 2);
-  assert.match(markup, /aria-pressed="true"/); assert.match(markup, /aria-pressed="false"/);
-  assert.match(markup, /<\/button>\s*<div class="catalog-watch-actions">/);
-  assert.match(markup, /Save Luffy, Normal to Watchlist/);
+  assert.doesNotMatch(markup, /data-watch-save|catalog-watch-actions/);
 });
 
 
@@ -325,7 +320,7 @@ test('legacy alias is saved by id/finish, edits retain raw key, and conversion r
   const h = appHarness([row]);
   h.api.wireWatchlist(); h.api.renderWatchEditor(h.S.byKey['1'], true);
   assert.equal(h.$('#watch-form').elements.mode.value, 'legacy');
-  assert.match(h.$('#catalog-watch-save').innerHTML, /aria-pressed="true"/);
+  assert.equal(h.$('#watch-remove').hidden, false);
   h.$('#watch-form').elements.buy.value = '8.25'; h.submit();
   assert.equal(h.disk().watch.length, 1); assert.equal(h.disk().watch[0].key, '1:Foil');
   assert.equal(h.disk().watch[0].buy, 825);
@@ -345,9 +340,9 @@ test('legacy alias is saved by id/finish, edits retain raw key, and conversion r
   assert.deepEqual(copy(B.decode(B.encode(data(h.disk().watch)))).watch, h.disk().watch);
 });
 
-test('one-tap removes an existing alias without creating a duplicate or changing another finish', () => {
+test('Targets removes an existing alias without creating a duplicate or changing another finish', () => {
   const h = appHarness([legacy({ key: '1:Foil' }), modern({ key: W.keyFor('1', 'Normal'), printing: 'Normal' })]);
-  h.api.toggleWatch({ dataset: { watchSave: '1', printing: 'Foil' } });
+  h.api.wireWatchlist(); h.api.renderWatchEditor(h.S.byKey['1'], true); h.handlers.get('#watch-remove:click')();
   assert.equal(h.disk().watch.length, 1); assert.equal(h.disk().watch[0].printing, 'Normal');
   const numeric = appHarness([legacy({ key: 123 })]);
   assert.equal(numeric.api.removeWatchTarget('123'), true); assert.equal(numeric.disk().watch.length, 0);

@@ -163,7 +163,7 @@ test('v3 import evicts only the catalog cache and retries before retiring the le
   assert.equal(h.backupChanges(),0);
 });
 
-test('set renderer composes ownership with existing search/filter/sort while retaining page limit',()=>{
+test('set renderer shows all holdings with legacy ownership filters while retaining page limit',()=>{
   const nodes=new Map(),$=selector=>{if(!nodes.has(selector))nodes.set(selector,{textContent:'',innerHTML:'',hidden:false});return nodes.get(selector);};
   const catalog=cards.map(card=>({card,name:'luffy',number:'st01001',terms:'',badge:{label:'Rare'}}));
   const S={setBrowse:{key:'group:regular',kind:'cards',ownership:'duplicates',query:'luffy',sort:'number',limit:96},
@@ -171,9 +171,9 @@ test('set renderer composes ownership with existing search/filter/sort while ret
   let received;
   const context=vm.createContext({S,$,$$:()=>[],NAV,OQ_COMPLETION:P,completionSnapshot:()=>build([item('one',1),item('one',1,{colId:'trade'})]),
     readBrowseControls(){},renderBrowseGrid:(...args)=>{received=args;}});
-  vm.runInContext(source.slice(source.indexOf('  function filterOwnership('),source.indexOf('  function renderCatalog()'))+source.slice(source.indexOf('  function renderSetResults('),source.indexOf('  function renderCatalogCard('))+';this.render=renderSetResults;',context);
-  context.render();assert.equal(received[1].length,1);assert.equal(received[1][0].row.card.id,'one');assert.equal(received[2],96);
-  S.setBrowse.ownership='missing';context.render();assert.equal(received[1][0].row.card.id,'alt');
+  vm.runInContext(source.slice(source.indexOf('  function renderSetResults('),source.indexOf('  function renderCatalogCard('))+';this.render=renderSetResults;',context);
+  context.render();assert.equal(received[1].length,2);assert.equal(received[4].get('one'),2);assert.equal(received[2],96);
+  S.setBrowse.ownership='missing';context.render();assert.equal(received[1].length,2);
 });
 
 test('transaction form closes and confirms only after durable save, including detail feedback and explicit zero',()=>{
@@ -199,4 +199,21 @@ test('transaction form closes and confirms only after durable save, including de
       assert.match($('#catalog-transaction-status').textContent,/quantities are unchanged/);
     }
   }
+});
+
+test('card editor identifies exact lot and refuses stale edits or a deleted destination', () => {
+  const context = vm.createContext({C, sameBinder:(a,b) => String(a) === String(b)});
+  vm.runInContext(source.slice(source.indexOf('  function editableHolding('), source.indexOf('  function wireHoldingEditor(')), context);
+  const rows = [{id:'first', key:'same', qty:1}, {id:'second', key:'same', qty:1}];
+  const binder = {id:'sell'};
+  const disk = {items: structuredClone(rows), cols: [binder]};
+  const original = JSON.stringify(rows[1]);
+  const check = id => context.editableHolding(rows, id, original, disk, binder);
+  assert.equal(check('second'), rows[1]);
+  assert.equal(check('first'), null);
+  disk.items[1].qty = 2;
+  assert.equal(check('second'), null);
+  disk.items[1].qty = 1;
+  binder.deleted = 1;
+  assert.equal(check('second'), null);
 });
