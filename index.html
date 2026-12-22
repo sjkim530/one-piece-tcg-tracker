@@ -41,7 +41,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="icons/jolly-roger-apple-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/jolly-roger-192.png">
 
-<link rel="stylesheet" href="styles.css?v=4.9.3">
+<link rel="stylesheet" href="styles.css?v=4.9.4">
 <link rel="stylesheet" href="filters.css?v=4.9.3">
 </head>
 <body class="v4-shell" data-page="library">
@@ -487,8 +487,23 @@
                 <option value="qty">Quantity</option>
               </select>
               <button class="btn small" id="col-sell" type="button" aria-pressed="false">Sell</button>
+              <button class="btn small" type="button" id="col-export" data-panel="card-export" aria-haspopup="dialog">Export</button>
               <span class="small muted" id="col-signal-status" role="status"></span>
             </div>
+            <dialog class="slide-panel" id="card-export" aria-labelledby="export-title">
+              <header><button type="button" data-panel-close aria-label="Back" autofocus></button><h2 id="export-title">Export cards</h2></header>
+              <div class="panel-b">
+                <p id="export-count"></p>
+                <div class="panel-links">
+                  <button type="button" class="panel-link" data-export="pdf"><strong>PDF</strong><span>Printable gallery</span></button>
+                  <button type="button" class="panel-link" data-export="csv"><strong>CSV</strong><span>Excel · Image links</span></button>
+                  <button type="button" class="panel-link" data-export="png"><strong>PNG</strong><span>9 cards per image</span></button>
+                </div>
+                <p class="small muted">Artwork, name, rarity and card number only.</p>
+                <p id="export-status" role="status"></p>
+                <div id="export-files"></div>
+              </div>
+            </dialog>
             <div class="segmented collection-mode" id="collection-mode" role="group" aria-label="Binder view">
               <button type="button" data-binder-mode="gallery" aria-pressed="true">Gallery</button>
               <button type="button" data-binder-mode="table" aria-pressed="false">Edit holdings</button>
@@ -523,7 +538,7 @@
               </div>
               <label class="fld"><span>Search</span>
                 <input type="search" id="add-search" placeholder="Shanks, OP01-120…" autocomplete="off"></label>
-              <p class="small muted">Tap a card to add it. Tap it again to remove one copy.</p>
+              <p class="small muted">Tap to add a copy. You’ll be asked first if you already own the card.</p>
               <div id="add-grid" class="cardgrid"></div>
             </div>
           </dialog>
@@ -784,9 +799,10 @@ if ('serviceWorker' in navigator) {
 <script src="card-scan.js?v=3.9.0"></script>
 <script src="scan-vision.js?v=3.9.0"></script>
 <script src="transactions.js?v=4.5.0"></script>
-<script src="backup.js?v=4.6.0"></script>
+<script src="card-export.js?v=4.9.4"></script>
+<script src="backup.js?v=4.9.4"></script>
 <script src="navigation.js?v=4.9.3"></script>
 <script src="collection-progress.js?v=4.5.0"></script>
-<script src="app.js?v=4.9.3"></script>
+<script src="app.js?v=4.9.4"></script>
 </body>
 </html>

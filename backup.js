@@ -88,6 +88,8 @@ const OQ_BACKUP = (() => {
     let timer;
     let queued = Promise.resolve();
     let repairing = false;
+    let canPrompt = false;
+    let prompted = false;
     let refreshing;
     const checkLimit = 6000;
 
@@ -174,6 +176,7 @@ const OQ_BACKUP = (() => {
     }
 
     async function flush() {
+      canPrompt = false;
       connection = await storedConnection();
       if (!connection) {
         report('off', 'Automatic backup is off.');
@@ -184,10 +187,15 @@ const OQ_BACKUP = (() => {
         report('error', 'This browser lost its link to the saved collection. Restore the file and choose it again.');
         return;
       }
-      if (await checked(() => handle.queryPermission({ mode: 'readwrite' })) !== 'granted') {
-        report('permission', 'Reconnect your backup file to save recent changes.');
+      const permission = await checked(() => handle.queryPermission({ mode: 'readwrite' }));
+      if (permission !== 'granted') {
+        canPrompt = permission === 'prompt';
+        report('permission', canPrompt && !prompted
+          ? 'Open Collection to resume backup. Choose “Allow on every visit” if offered.'
+          : 'Reconnect your backup file to save recent changes.');
         return;
       }
+      prompted = false;
       const data = read();
       if (!data) {
         report('error', 'This browser has no saved collection. Restore the backup file first.');
@@ -257,6 +265,7 @@ const OQ_BACKUP = (() => {
     async function reconnect() {
       if (!connection || repairing) return;
       repairing = true;
+      prompted = true;
       try {
         await connection.handle.requestPermission({ mode: 'readwrite' });
         await locked(flush);
@@ -265,6 +274,12 @@ const OQ_BACKUP = (() => {
       } finally {
         repairing = false;
       }
+    }
+
+    // Chrome needs a user gesture to renew expired access. Never retry a
+    // dismissed prompt on every tap. Manual reconnect remains available.
+    function onCollectionOpen() {
+      if (canPrompt && !prompted && connection?.identity === identity()) return reconnect();
     }
 
     function change() {
@@ -294,7 +309,7 @@ const OQ_BACKUP = (() => {
       return refreshing;
     }
 
-    return { supported, connect, reconnect, change, download, refresh };
+    return { supported, connect, reconnect, onCollectionOpen, change, download, refresh };
   }
 
   return { create, readFile, encode, decode };

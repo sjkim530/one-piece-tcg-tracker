@@ -15,9 +15,15 @@ function harness(options = {}) {
   if (options.legacyFile) delete fileData.transactions;
   const contents = JSON.stringify({ format: 'grand-line-vault', version: options.fileVersion || (options.legacyFile ? 1 : 2),
     savedAt: '2026-11-27T00:00:00.000Z', data: fileData }) + '\n';
+  let requests = 0;
   const handle = { name: 'backup.json',
-    queryPermission: () => options.pendingPermission ? new Promise(() => {}) : Promise.resolve('granted'),
-    getFile: async () => ({ size: contents.length, lastModified: 0, text: async () => contents }),
+    queryPermission: () => options.pendingPermission ? new Promise(() => {}) : Promise.resolve(options.permission || 'granted'),
+    requestPermission: async () => {
+      requests++;
+      options.permission = options.requestResult || 'granted';
+      return options.permission;
+    },
+    getFile: async () => ({ size: contents.length, lastModified: 0, text: async () => options.diskContents ?? contents }),
     createWritable: async () => ({
       write: async () => { writes++; if (options.pendingWrite) await new Promise(() => {}); if (options.failedWrite) throw Error('Disk full'); },
       close: async () => {}, abort: async () => { aborted++; }
@@ -61,8 +67,50 @@ function harness(options = {}) {
     for (const [id, timer] of [...timers]) if (timer.at <= now) { timers.delete(id); timer.fn(); }
     await flush();
   }
-  return { backup, reports, flush, advance, get request() { return request; }, stats: () => ({ closed, aborted, writes, lockCalls, openCalls }) };
+  return { backup, reports, flush, advance, get request() { return request; }, stats: () => ({ closed, aborted, writes, lockCalls, openCalls, requests }) };
 }
+
+test('expired access is renewed on Collection open and pending changes are backed up once', async () => {
+  const h = harness({ permission: 'prompt', needsWrite: true });
+  await h.backup.refresh();
+  assert.equal(h.stats().requests, 0);
+  assert.equal(h.stats().writes, 0);
+  const opening = h.backup.onCollectionOpen();
+  assert.equal(h.stats().requests, 1); // still inside the tap
+  await h.backup.onCollectionOpen();
+  await opening;
+  assert.equal(h.stats().requests, 1);
+  assert.equal(h.stats().writes, 1);
+  assert.equal(h.reports.at(-1).state, 'ready');
+});
+
+test('no auto-prompt with denied access or after dismissal, but manual retry still works', async () => {
+  for (const permission of ['prompt', 'denied']) {
+    const options = { permission, requestResult: 'prompt', needsWrite: true };
+    const h = harness(options);
+    for (let i = 0; i < 3; i++) {
+      await h.backup.refresh();
+      await h.backup.onCollectionOpen();
+    }
+    assert.equal(h.stats().requests, permission === 'prompt' ? 1 : 0);
+    assert.equal(h.stats().writes, 0);
+    assert.equal(h.reports.at(-1).state, 'permission');
+    options.requestResult = 'granted';
+    await h.backup.reconnect();
+    assert.equal(h.reports.at(-1).state, 'ready');
+  }
+});
+
+test('renewed access never overwrites an externally updated backup', async () => {
+  const options = { permission: 'prompt', needsWrite: true };
+  const h = harness(options);
+  await h.backup.refresh();
+  options.diskContents = JSON.stringify({ savedAt: '2027-01-01', data: { items: ['new'] } });
+  await h.backup.onCollectionOpen();
+  assert.equal(h.stats().writes, 0);
+  assert.equal(h.reports.at(-1).state, 'error');
+  assert.match(h.reports.at(-1).message, /changed or was replaced/);
+});
 
 test('Android without file picker immediately reports manual fallback without storage access', async () => {
   const h = harness({ unsupported: true });

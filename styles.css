@@ -2300,3 +2300,11 @@ dialog.insight-sheet {
 #holding-editor :is(input,select) { min-width:0; width:100%; min-height:44px; }
 #holding-editor button { min-height:44px; }
 #holding-remove { margin-top:12px; color:#ffbcb7; }
+#export-files { display:grid; gap:10px; }
+#export-files a { text-align:center; text-decoration:none; }
+#export-count { overflow-wrap:anywhere; }
+@media(max-width:760px) {
+  .v4-shell #binder-holdings .collection-tools { display:grid; grid-template-columns:minmax(0,1fr) auto auto; }
+  #binder-holdings #col-sort { width:100%; min-width:0; }
+  #binder-holdings #col-query { grid-column:1/-1; }
+}

@@ -6,7 +6,7 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '4.9.3';
+  const APP_VERSION = '4.9.4';
   const NAV = OQ_NAV;
   const lastSold = OQ_LAST_SOLD.create({ base: () => SRC.base() });
 
@@ -2716,9 +2716,9 @@
     }
 
     const here = {}, elsewhere = {};
-    for (const it of C.live(S.items)) {
+    for (const it of C.livePlaced(S.items, S.cols)) {
       if (sameBinder(it.colId, col?.id)) {
-        if (isQuickAddItem(it)) here[it.key] = (here[it.key] || 0) + 1;
+        here[it.key] = (here[it.key] || 0) + C.qtyOf(it);
       } else elsewhere[it.key] = true;
     }
 
@@ -2727,7 +2727,7 @@
       const cls = n ? ' owned' : (elsewhere[e.key] ? ' elsewhere' : '');
       return `
       <div class="pick${cls}" data-key="${esc(e.key)}"
-           title="${esc(e.card.card_name)}${n ? ' — in this binder, tap to remove' : elsewhere[e.key] ? ' — in another binder' : ''}">
+           title="${esc(e.card.card_name)}${n ? ' — in this binder, tap to add another' : elsewhere[e.key] ? ' — in another binder' : ''}">
         ${cardArt(e.card)}
         ${n > 1 ? `<span class="qtybadge">${n}</span>` : ''}
         <div class="pmeta"><span class="pp${e.unpriced ? ' nopx' : ''}">${
@@ -2735,31 +2735,14 @@
         <div class="pn">${esc(e.card.card_set_id)}</div>
       </div>`; }).join('') || `<div class="small muted">Nothing at that filter.</div>`;
 
-    $$('#add-grid .pick').forEach(el => el.addEventListener('click', () => toggleCard(el.dataset.key)));
+    $$('#add-grid .pick').forEach(el => el.addEventListener('click', () => quickAddCard(el.dataset.key)));
     fitGridRows('#add-grid', 3);
   }
 
-  function isQuickAddItem(item) {
-    const card = S.byKey[item.key];
-    return card && holdingPrinting(item, card) === card.printing &&
-      item.cond === 'NM' && !item.grader && C.qtyOf(item) === 1 &&
-      C.amount(item.paid) == null && C.amount(item.value) == null && !item.note;
-  }
-
-  function toggleCard(key) {
+  function quickAddCard(key) {
     const col = currentCol();
-    if (!col) return;
-    const hit = C.live(S.items).find(it =>
-      sameBinder(it.colId, col.id) && String(it.key) === key && isQuickAddItem(it));
-
-    if (hit) { hit.deleted = 1; hit.updatedAt = Date.now(); }
-    else {
-      // Promos, starter decks and event cards cannot be pulled from a pack, so
-      // they must not default to "pulled" — that would credit a $3,499
-      // Regionals card you bought as ripping profit in the scoreboard.
-      S.items.push(C.newItem(col.id, key, { printing: S.byKey[key]?.printing, src: isPullable(key) ? 'pull' : 'buy' }));
-    }
-
+    // Non-pullable cards must never count toward ripping profit.
+    if (!col || !addHolding(col, key, S.byKey[key]?.printing, 1, isPullable(key) ? 'pull' : 'buy')) return;
     persistCollection();
     renderCollection();
   }
@@ -2832,7 +2815,76 @@
     else renderCollectionSignals(col ? itemsIn(col.id) : []);
   }
 
+  // Display compatible lots together without losing individual costs, notes
+  // or acquisition sources in the editor, backups and ripping totals.
+  function galleryRows(rows) {
+    const grouped = new Map();
+    for (const row of rows) {
+      const { it } = row;
+      const id = JSON.stringify([String(it.colId), String(it.key), holdingPrinting(it), it.cond,
+        it.grader || '', String(it.grade ?? ''), C.amount(it.value)]);
+      if (grouped.has(id)) grouped.get(id).qty += row.qty;
+      else grouped.set(id, { ...row });
+    }
+    return [...grouped.values()];
+  }
+
+  let exportRows = [];
+  function wireCardExport() {
+    const panel = $('#card-export'), status = $('#export-status'), links = $('#export-files');
+    let snapshot, controller;
+    function clear() {
+      controller?.abort();
+      for (const link of $$('a', links)) URL.revokeObjectURL(link.href);
+      links.replaceChildren();
+      status.textContent = '';
+    }
+    panel.addEventListener('close', clear);
+    panel.addEventListener('panelopen', () => {
+      clear();
+      snapshot = OQ_EXPORT.cards(exportRows, E.rarityBadge);
+      $('#export-count').textContent = snapshot.length + (snapshot.length === 1 ? ' distinct card' : ' distinct cards') +
+        ' · ' + (currentCol()?.name || 'Binder') + ' · Current view';
+      for (const button of $$('[data-export]',panel)) button.disabled = !snapshot.length;
+    });
+    panel.addEventListener('click', async event => {
+      const format = event.target.closest('[data-export]')?.dataset.export;
+      if (!format || !snapshot.length) return;
+      clear();
+      controller = new AbortController();
+      const {signal} = controller;
+      const progress = text => { if (!signal.aborted) status.textContent = text; };
+      try {
+        const {files,missing} = await OQ_EXPORT.generate(snapshot,format,signal,progress);
+        if (signal.aborted) return;
+        progress(missing ? missing + ' images unavailable. Retry with a connection or download with placeholders.' : 'Ready to save.');
+        if (navigator.canShare?.({files})) {
+          const share = document.createElement('button');
+          share.type = 'button';
+          share.className = 'btn primary';
+          share.textContent = files.length > 1 ? 'Share all pages' : 'Share file';
+          share.onclick = async () => {
+            try { await navigator.share({files}); }
+            catch (e) { if (e.name !== 'AbortError') progress('Sharing unavailable. Use Download instead.'); }
+          };
+          links.append(share);
+        }
+        files.forEach((file,i) => {
+          const a = document.createElement('a');
+          a.className = 'btn';
+          a.href = URL.createObjectURL(file);
+          a.download = file.name;
+          a.textContent = 'Download ' + format.toUpperCase() + (files.length > 1 ? ' · Page ' + (i+1) : '');
+          links.append(a);
+        });
+      } catch {
+        progress('Export failed. Try fewer cards or choose CSV.');
+      }
+    });
+  }
+
   function renderColTable(col) {
+    exportRows = [];
     const tbody = $('#col-tbl tbody');
     const gallery = $('#binder-gallery');
     if (!col) { tbody.innerHTML = gallery.innerHTML = ''; return; }
@@ -2852,12 +2904,15 @@
       if (!query) return true;
       const numberKey = searchWords(number).replace(/ /g, '');
       return numberKey.startsWith(tokens.join('')) || tokens.every(token => (searchWords(title) + ' ' + numberKey).includes(token));
-    }).sort((a, b) => {
+    });
+    const compare = (a, b) => {
       const byName = () => a.title.localeCompare(b.title);
       if (sort === 'name') return byName();
       if (sort === 'qty') return b.qty - a.qty || byName();
       return (b.each ?? -1) * b.qty - (a.each ?? -1) * a.qty || byName();
-    });
+    };
+    rows.sort(compare);
+    exportRows = rows;
     const v = C.valueOf(items, priceForKey);
 
     // Binders this card could move to. Deciding to sell something you kept is
@@ -2877,7 +2932,7 @@
     $('#col-price-source').textContent = ['Raw market unless manually priced.',
       catalogDate()].filter(Boolean).join(' ');
 
-    gallery.innerHTML = rows.map(({ it, card, title, number, each, qty }) => {
+    gallery.innerHTML = galleryRows(rows).sort(compare).map(({ it, card, title, number, each, qty }) => {
       const state = C.isGraded(it) ? [it.grader, it.grade].join(' ') : it.cond;
       const printing = holdingPrinting(it, card);
       const finishLabel = printing == null && card?.alt_printing
@@ -3129,6 +3184,14 @@
       status.textContent = '';
     }
     on('#backup-connect', 'click', backup.connect);
+    on('#tab-collection', 'click', event => {
+      if (event.isTrusted && collectionStorageReady) backup.onCollectionOpen();
+    });
+    const resumeBackup = () => {
+      if (!document.hidden && collectionStorageReady) backup.refresh();
+    };
+    document.addEventListener('visibilitychange', resumeBackup);
+    window.addEventListener('pageshow', event => { if (event.persisted) resumeBackup(); });
     on('#backup-reconnect', 'click', backup.reconnect);
     on('#backup-download', 'click', backup.download);
     on('#backup-restore', 'click', () => input.click());
@@ -4494,8 +4557,41 @@
     }, 2200);
   }
 
+  function holdingsFor(key, rows = S) {
+    return C.livePlaced(rows.items, rows.cols).filter(it => String(it.key) === String(key));
+  }
+
+  function addHolding(binder, key, printing, qty, src) {
+    const existing = holdingsFor(key);
+    const owned = existing.reduce((sum, it) => sum + C.qtyOf(it), 0);
+    if (owned && !confirm(`You already own ${owned} ${owned === 1 ? 'copy' : 'copies'} of ${S.byKey[key].card_name} across your collection.\n\nAdd ${qty} more${printing ? ' (' + printing + ')' : ''} to ${binder.name}?`)) return false;
+
+    // A second tab may change quantities while the confirmation is open.
+    const disk = collectionState().rows;
+    if (!C.live(disk.cols).some(col => sameBinder(col.id, binder.id)) ||
+        JSON.stringify(holdingsFor(key, disk)) !== JSON.stringify(existing)) {
+      alert('This card or binder changed elsewhere. Reload before adding another copy.');
+      return false;
+    }
+    const lots = existing.filter(it => sameBinder(it.colId, binder.id) && printing != null &&
+      holdingPrinting(it) === printing && it.cond === 'NM' && !it.grader && !it.grade &&
+      it.src === src && it.paid == null && it.value == null && !it.note);
+    const total = lots.reduce((sum, it) => sum + C.qtyOf(it), qty);
+    if (lots.length && total <= 9999) {
+      const [first, ...rest] = lots;
+      // The timestamp merge must accept every row together even after clock drift.
+      const updatedAt = lots.reduce((time, it) => Math.max(time, Number(it.updatedAt) || 0), Date.now());
+      Object.assign(first, { qty: total, printing, updatedAt });
+      for (const it of rest) Object.assign(it, { deleted: 1, updatedAt });
+    } else {
+      // Quantities over the per-lot limit would otherwise be silently clipped.
+      S.items.push(C.newItem(binder.id, key, { qty, printing, src }));
+    }
+    return true;
+  }
+
   function catalogHoldings() {
-    return liveCols().flatMap(col => itemsIn(col.id)).filter(it => String(it.key) === catalogCardKey);
+    return holdingsFor(catalogCardKey);
   }
 
   function renderCatalogOwnership(message = '') {
@@ -4606,6 +4702,7 @@
       catalogOptions(lot, rows.map((it,i) => [it.id, [
         (i+1) + '. ' + liveCols().find(col => sameBinder(col.id,it.colId)).name,
         holdingPrinting(it), C.isGraded(it) ? it.grader + ' ' + it.grade : it.cond, '×' + C.qtyOf(it),
+        it.src === 'pull' ? 'Pulled' : it.src === 'buy' ? 'Bought' : '',
         C.amount(it.paid) == null ? '' : E.money(it.paid,2) + ' paid'
       ].filter(Boolean).join(' · ')]));
       lot.value = selected.id;
@@ -5175,7 +5272,7 @@
       const printing = catalogPrinting ?? card?.printing;
       if (!binder || !card || printing == null || (printing !== card.printing && printing !== card.alt_printing?.printing) ||
           !Number.isInteger(qty) || qty < 1 || qty > 9999) return;
-      S.items.push(C.newItem(binder.id, catalogCardKey, { qty, printing, src: 'buy' }));
+      if (!addHolding(binder, catalogCardKey, printing, qty, 'buy')) return;
       if (!persistCollection()) {
         renderCatalogOwnership();
         showCatalogFeedback('Could not save. Free up browser storage and try again.', false);
@@ -5410,6 +5507,7 @@
 
   function wire() {
     wireSelectLabels();
+    wireCardExport();
     wireInsights();
     wireSlidePanels(); // Handle modal Back before restoring the previous page.
     const tabs = $$('#tabs button');
@@ -5760,7 +5858,6 @@
           if ($('#catalog-dialog').open) { renderCatalogOwnership(); renderWatchEditor(S.byKey[catalogCardKey], true); }
         });
         wired = true;
-        document.addEventListener('visibilitychange', () => { if (!document.hidden && collectionStorageReady) backup.refresh(); });
       }
       if (ensureCollections() || !committedCollection.backupId) persistCollection();
       if (collectionStorageReady) backup.refresh();
