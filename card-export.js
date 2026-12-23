@@ -2,15 +2,14 @@
 const OQ_EXPORT = (() => {
   const width = 1200, height = 1650, perPage = 9;
 
-  function cards(rows, badge) {
+  function cards(rows) {
     const seen = new Set(), result = [];
     for (const { it, card, title, number } of rows) {
       const key = String(card?.id ?? it.key);
       if (seen.has(key)) continue;
       seen.add(key);
       const image = card?.card_image || '';
-      result.push({ image: /^https:\/\//i.test(image) ? image : '', title,
-        rarity: card ? badge(card).text : 'Unknown', number });
+      result.push({ image: /^https:\/\//i.test(image) ? image : '', title, number });
     }
     return result;
   }
@@ -21,8 +20,8 @@ const OQ_EXPORT = (() => {
       const safe = /^\s*[=+@-]/.test(text) ? "'" + text : text;
       return '"' + safe.replaceAll('"', '""') + '"';
     };
-    const rows = [['Card image','Name','Rarity','Card number'],
-      ...entries.map(c => [c.image,c.title,c.rarity,c.number])];
+    const rows = [['Card image','Name','Card number'],
+      ...entries.map(c => [c.image,c.title,c.number])];
     return '\uFEFF' + rows.map(row => row.map(quote).join(',')).join('\r\n') + '\r\n';
   }
 
@@ -60,14 +59,60 @@ const OQ_EXPORT = (() => {
     return new Blob(parts, {type:'application/pdf'});
   }
 
+  function artworkUrl(image) {
+    // Chrome may reuse the gallery's opaque <img> response for a canvas
+    // request. Keep a separate, stable cache entry for CORS-enabled artwork.
+    const url = new URL(image);
+    if (url.hostname === 'tcgplayer-cdn.tcgplayer.com') url.searchParams.set('export','1');
+    return url.href;
+  }
+
+  async function artwork(image, signal) {
+    const response = await fetch(artworkUrl(image), {
+      mode:'cors', credentials:'omit', signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])
+    });
+    if (!response.ok) throw Error('Artwork unavailable');
+    return createImageBitmap(await response.blob());
+  }
+
+  async function thumbnail(card, signal) {
+    let bitmap;
+    try {
+      bitmap = await artwork(card.image, signal);
+      const canvas = document.createElement('canvas');
+      canvas.width=240; canvas.height=336;
+      const ctx=canvas.getContext('2d');
+      ctx.fillStyle='white'; ctx.fillRect(0,0,240,336);
+      const scale=Math.min(240/bitmap.width,336/bitmap.height);
+      const w=bitmap.width*scale, h=bitmap.height*scale;
+      ctx.drawImage(bitmap,(240-w)/2,(336-h)/2,w,h);
+      return await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.9));
+    } catch {
+      signal.throwIfAborted();
+      return null;
+    } finally {
+      bitmap?.close();
+    }
+  }
+
+  async function workbook(entries, signal, progress) {
+    const rows=[];
+    for (let i=0;i<entries.length;i+=perPage) {
+      signal.throwIfAborted();
+      progress('Preparing images '+Math.min(i+perPage,entries.length)+' of '+entries.length+'…');
+      const batch=entries.slice(i,i+perPage);
+      rows.push(...await Promise.all(batch.map(async card=>({...card,image:await thumbnail(card,signal)}))));
+    }
+    signal.throwIfAborted();
+    const book=await OQ_EXCEL.build(rows);
+    return {files:[new File([book],'cards.xlsx',{type:book.type})],missing:rows.filter(row=>!row.image).length};
+  }
+
   async function draw(ctx, card, i, signal) {
     const x = (i%3)*400+200, y = Math.floor(i/3)*550+18;
     let missing = false;
     try {
-      if (!card.image) throw Error();
-      const response = await fetch(card.image, {signal:AbortSignal.any([signal,AbortSignal.timeout(15000)]), credentials:'omit'});
-      if (!response.ok) throw Error();
-      const bitmap = await createImageBitmap(await response.blob());
+      const bitmap = await artwork(card.image, signal);
       const scale = Math.min(350/bitmap.width,414/bitmap.height);
       const w = bitmap.width*scale, h = bitmap.height*scale;
       ctx.drawImage(bitmap,x-w/2,y+(414-h)/2,w,h);
@@ -95,11 +140,12 @@ const OQ_EXPORT = (() => {
     if (lines.length>3) lines.splice(2,lines.length-2,lines.slice(2).join(' '));
     lines.forEach((line,j)=>ctx.fillText(line,x,y+456+(j-(lines.length-1)/2)*23,366));
     ctx.fillStyle='#415474'; ctx.font='bold 21px sans-serif';
-    ctx.fillText([card.rarity,card.number].filter(Boolean).join('  ·  '),x,y+509,366);
+    ctx.fillText(card.number || '',x,y+509,366);
     return missing;
   }
 
   async function generate(entries, format, signal, progress) {
+    if (format==='xlsx') return workbook(entries,signal,progress);
     if (format==='csv') return {files:[new File([csv(entries)],'cards.csv',{type:'text/csv;charset=utf-8'})], missing:0};
     const canvas = document.createElement('canvas');
     canvas.width=width; canvas.height=height;
@@ -122,6 +168,6 @@ const OQ_EXPORT = (() => {
       : pages.map((page,i)=>new File([page],'cards-'+String(i+1).padStart(2,'0')+'.png',{type:'image/png'}));
     return {files,missing};
   }
-  return {cards,csv,pdf,generate};
+  return {cards,csv,pdf,generate,artworkUrl};
 })();
 if (typeof module !== 'undefined') module.exports = OQ_EXPORT;

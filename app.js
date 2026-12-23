@@ -6,7 +6,7 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '4.9.4';
+  const APP_VERSION = '4.9.5';
   const NAV = OQ_NAV;
   const lastSold = OQ_LAST_SOLD.create({ base: () => SRC.base() });
 
@@ -2842,7 +2842,7 @@
     panel.addEventListener('close', clear);
     panel.addEventListener('panelopen', () => {
       clear();
-      snapshot = OQ_EXPORT.cards(exportRows, E.rarityBadge);
+      snapshot = OQ_EXPORT.cards(exportRows);
       $('#export-count').textContent = snapshot.length + (snapshot.length === 1 ? ' distinct card' : ' distinct cards') +
         ' · ' + (currentCol()?.name || 'Binder') + ' · Current view';
       for (const button of $$('[data-export]',panel)) button.disabled = !snapshot.length;
@@ -2878,7 +2878,7 @@
           links.append(a);
         });
       } catch {
-        progress('Export failed. Try fewer cards or choose CSV.');
+        progress('Export failed. Check your connection and try again.');
       }
     });
   }
