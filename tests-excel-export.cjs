@@ -32,9 +32,9 @@ test('Excel embeds artwork against the correct rows even across missing images',
   const jpeg = Buffer.from([255,216,0,255,217]);
   const image = new Blob([jpeg], {type:'image/jpeg'});
   const files = await parts([
-    {image,title:'Kalifa (Alternate Art)',number:'OP18-100',rarity:'Secret Rare',paid:999},
-    {image:null,title:'=1+2 & <text>',number:'000'},
-    {image,title:'Kuro',number:'OP15-025'}
+    {image,title:'Kalifa (Alternate Art)',number:'OP18-100',qty:5,rarity:'Secret Rare',paid:999},
+    {image:null,title:'=1+2 & <text>',number:'000',qty:12},
+    {image,title:'Kuro',number:'OP15-025',qty:1}
   ]);
   assert.deepEqual(files['xl/media/card1.jpg'],jpeg);
   assert.deepEqual(files['xl/media/card2.jpg'],jpeg);
@@ -45,12 +45,15 @@ test('Excel embeds artwork against the correct rows even across missing images',
   const sheet = files['xl/worksheets/sheet1.xml'];
   assert.match(sheet,/Kalifa \(Alternate Art\)/);
   assert.match(sheet,/OP18-100/);
+  assert.match(sheet,/<t>Quantity<\/t>/);
+  assert.match(sheet,/<c r="D2" t="n"[^>]*><v>5<\/v>/);
+  assert.match(sheet,/<c r="D3" t="n"[^>]*><v>12<\/v>/);
   assert.match(sheet,/=1\+2 &amp; &lt;text&gt;/);
   assert.doesNotMatch(sheet,/Rarity|Secret Rare|999|<f>/);
 });
 
 test('Excel omits drawing references when no artwork is available', async () => {
-  const files = await parts([{image:null,title:'Kuro',number:'OP15-025'}]);
+  const files = await parts([{image:null,title:'Kuro',number:'OP15-025',qty:1}]);
   assert.doesNotMatch(files['xl/worksheets/sheet1.xml'],/<drawing/);
   assert.doesNotMatch(files['[Content_Types].xml'],/drawing1/);
 });

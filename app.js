@@ -6,7 +6,7 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '4.9.5';
+  const APP_VERSION = '4.9.6';
   const NAV = OQ_NAV;
   const lastSold = OQ_LAST_SOLD.create({ base: () => SRC.base() });
 
@@ -2843,7 +2843,9 @@
     panel.addEventListener('panelopen', () => {
       clear();
       snapshot = OQ_EXPORT.cards(exportRows);
+      const copies = snapshot.reduce((total, card) => total + card.qty, 0);
       $('#export-count').textContent = snapshot.length + (snapshot.length === 1 ? ' distinct card' : ' distinct cards') +
+        ' · ' + copies + (copies === 1 ? ' copy' : ' copies') +
         ' · ' + (currentCol()?.name || 'Binder') + ' · Current view';
       for (const button of $$('[data-export]',panel)) button.disabled = !snapshot.length;
     });

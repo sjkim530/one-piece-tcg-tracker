@@ -9,18 +9,18 @@ test('artwork uses a separate stable cache entry from the gallery image', () => 
   assert.equal(gallery.artworkUrl('https://example.org/image.jpg'),'https://example.org/image.jpg');
 });
 
-test('export keeps distinct artwork and strips private holdings', () => {
-  const row = {it:{key:'a',price:300},card:{id:1,card_image:'https://example.org/a.jpg'},title:'Kalifa (Alternate Art)',number:'OP18-100'};
-  const entries = gallery.cards([row,row,{...row,card:{id:2},title:'Kalifa'}]);
+test('export sums matching lots, keeps distinct artwork and strips private holdings', () => {
+  const row = {it:{key:'a',price:300},card:{id:1,card_image:'https://example.org/a.jpg'},title:'Kalifa (Alternate Art)',number:'OP18-100',qty:2};
+  const entries = gallery.cards([row,{...row,card:{id:2},title:'Kalifa'},{...row,qty:3}]);
   assert.deepEqual(entries,[
-    {image:'https://example.org/a.jpg',title:row.title,number:row.number},
-    {image:'',title:'Kalifa',number:row.number}
+    {image:'https://example.org/a.jpg',title:row.title,number:row.number,qty:5},
+    {image:'',title:'Kalifa',number:row.number,qty:2}
   ]);
 });
 
 test('Excel CSV quotes fields and protects against formula interpretation', () => {
-  assert.equal(gallery.csv([{image:'',title:'=a,"b"',rarity:'R',number:'OP18-100'}]),
-    '\uFEFF"Card image","Name","Card number"\r\n"","\'=a,""b""","OP18-100"\r\n');
+  assert.equal(gallery.csv([{image:'',title:'=a,"b"',rarity:'R',number:'OP18-100',qty:5}]),
+    '\uFEFF"Card image","Name","Card number","Quantity"\r\n"","\'=a,""b""","OP18-100",5\r\n');
 });
 
 test('PDF cross references point to each object across binary page streams', async () => {

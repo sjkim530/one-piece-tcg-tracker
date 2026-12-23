@@ -62,10 +62,11 @@ const OQ_EXCEL = (() => {
 
   function row(n, values) {
     const cells = values.map((value,i) => {
+      if (i===3 && Number.isSafeInteger(value)) return `<c r="D${n}" t="n" s="2"><v>${value}</v></c>`;
       // Inline strings preserve card codes and prevent formula evaluation.
       const text = String(value ?? '').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g,'')
         .replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
-      return `<c r="${'ABC'[i]}${n}" t="inlineStr" s="${n===1?1:2}"><is><t>${text}</t></is></c>`;
+      return `<c r="${'ABCD'[i]}${n}" t="inlineStr" s="${n===1?1:2}"><is><t>${text}</t></is></c>`;
     });
     return `<row r="${n}" ht="${n===1?24:110}" customHeight="1">${cells.join('')}</row>`;
   }
@@ -85,9 +86,9 @@ const OQ_EXCEL = (() => {
 
   function build(entries) {
     const files = [], anchors = [], images = [];
-    const rows = [row(1,['Card image','Name','Card number'])];
-    entries.forEach(({image,title,number},i) => {
-      rows.push(row(i+2,[image?'':'Image unavailable',title,number]));
+    const rows = [row(1,['Card image','Name','Card number','Quantity'])];
+    entries.forEach(({image,title,number,qty},i) => {
+      rows.push(row(i+2,[image?'':'Image unavailable',title,number,qty]));
       if (!image) return;
       const id = images.length + 1;
       const path = 'media/card' + id + '.jpg';
@@ -123,7 +124,7 @@ const OQ_EXCEL = (() => {
     </styleSheet>`]);
     files.push(['xl/worksheets/sheet1.xml',`<worksheet xmlns="${sheet}" xmlns:r="${rel}">
       <sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
-      <cols><col min="1" max="1" width="17" customWidth="1"/><col min="2" max="2" width="28" customWidth="1"/><col min="3" max="3" width="16" customWidth="1"/></cols>
+      <cols><col min="1" max="1" width="17" customWidth="1"/><col min="2" max="2" width="28" customWidth="1"/><col min="3" max="4" width="16" customWidth="1"/></cols>
       <sheetData>${rows.join('')}</sheetData>
       ${drawing?'<drawing r:id="rId1"/>':''}
     </worksheet>`]);

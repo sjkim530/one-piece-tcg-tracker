@@ -3,25 +3,27 @@ const OQ_EXPORT = (() => {
   const width = 1200, height = 1650, perPage = 9;
 
   function cards(rows) {
-    const seen = new Set(), result = [];
-    for (const { it, card, title, number } of rows) {
+    const products = new Map();
+    for (const { it, card, title, number, qty } of rows) {
       const key = String(card?.id ?? it.key);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const image = card?.card_image || '';
-      result.push({ image: /^https:\/\//i.test(image) ? image : '', title, number });
+      if (!products.has(key)) {
+        const image = card?.card_image || '';
+        products.set(key, { image: /^https:\/\//i.test(image) ? image : '', title, number, qty:0 });
+      }
+      products.get(key).qty += qty;
     }
-    return result;
+    return [...products.values()];
   }
 
   function csv(entries) {
     const quote = value => {
+      if (Number.isSafeInteger(value)) return String(value);
       const text = String(value ?? '');
       const safe = /^\s*[=+@-]/.test(text) ? "'" + text : text;
       return '"' + safe.replaceAll('"', '""') + '"';
     };
-    const rows = [['Card image','Name','Card number'],
-      ...entries.map(c => [c.image,c.title,c.number])];
+    const rows = [['Card image','Name','Card number','Quantity'],
+      ...entries.map(c => [c.image,c.title,c.number,c.qty])];
     return '\uFEFF' + rows.map(row => row.map(quote).join(',')).join('\r\n') + '\r\n';
   }
 
@@ -140,7 +142,7 @@ const OQ_EXPORT = (() => {
     if (lines.length>3) lines.splice(2,lines.length-2,lines.slice(2).join(' '));
     lines.forEach((line,j)=>ctx.fillText(line,x,y+456+(j-(lines.length-1)/2)*23,366));
     ctx.fillStyle='#415474'; ctx.font='bold 21px sans-serif';
-    ctx.fillText(card.number || '',x,y+509,366);
+    ctx.fillText([card.number,'Qty '+card.qty].filter(Boolean).join('  ·  '),x,y+509,366);
     return missing;
   }
 
