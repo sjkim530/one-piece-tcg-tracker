@@ -6,7 +6,7 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '4.9.6';
+  const APP_VERSION = '4.9.7';
   const NAV = OQ_NAV;
   const lastSold = OQ_LAST_SOLD.create({ base: () => SRC.base() });
 
@@ -2823,8 +2823,10 @@
       const { it } = row;
       const id = JSON.stringify([String(it.colId), String(it.key), holdingPrinting(it), it.cond,
         it.grader || '', String(it.grade ?? ''), C.amount(it.value)]);
-      if (grouped.has(id)) grouped.get(id).qty += row.qty;
-      else grouped.set(id, { ...row });
+      if (grouped.has(id)) {
+        grouped.get(id).qty += row.qty;
+        grouped.get(id).lots.push(it);
+      } else grouped.set(id, { ...row, lots:[it] });
     }
     return [...grouped.values()];
   }
@@ -2885,11 +2887,150 @@
     });
   }
 
+  let bulkGroups = new Map(), bulkBinder = null;
+  const bulkSelected = new Set();
+
+  function paintBulk() {
+    const active = bulkBinder != null;
+    $('#bulk-actions').hidden = !active;
+    $('#bulk-select').hidden = active || !bulkGroups.size;
+    $('#bulk-count').textContent = bulkSelected.size + ' selected';
+    $('#bulk-move').disabled = !bulkSelected.size || !liveCols().some(col => !sameBinder(col.id, bulkBinder));
+    $('#bulk-copy').disabled = $('#bulk-move').disabled;
+    $('#bulk-delete').disabled = !bulkSelected.size;
+    for (const tile of $$('#binder-gallery [data-bulk-item]')) {
+      const selected = bulkSelected.has(tile.dataset.bulkItem);
+      tile.classList.toggle('selecting', active);
+      tile.classList.toggle('selected', selected);
+      const button = tile.querySelector('.binder-art');
+      if (active) button.setAttribute('aria-pressed', String(selected));
+      else button.removeAttribute('aria-pressed');
+    }
+  }
+
+  function endBulk() {
+    bulkBinder = null;
+    bulkSelected.clear();
+    paintBulk();
+  }
+
+  function wireBulkSelection() {
+    const gallery = $('#binder-gallery'), status = $('#bulk-status'), dialog = $('#bulk-destination');
+    let press, suppressClick = false;
+    function stopPress() {
+      clearTimeout(press?.timer);
+      press = null;
+    }
+    function select(id) {
+      if (!bulkGroups.has(id)) return;
+      bulkBinder = currentCol().id;
+      status.textContent = '';
+      if (bulkSelected.has(id)) bulkSelected.delete(id);
+      else bulkSelected.add(id);
+      paintBulk();
+    }
+    on('#bulk-select', 'click', () => {
+      bulkBinder = currentCol().id;
+      status.textContent = '';
+      paintBulk();
+      gallery.querySelector('.binder-art')?.focus({preventScroll:true});
+    });
+    on('#bulk-cancel', 'click', () => { endBulk(); $('#bulk-select').focus({preventScroll:true}); });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && bulkBinder != null && !document.querySelector('dialog[open]')) {
+        endBulk();
+        $('#bulk-select').focus({preventScroll:true});
+      }
+    });
+    gallery.addEventListener('pointerdown', event => {
+      stopPress();
+      suppressClick = false;
+      const tile = event.target.closest('[data-bulk-item]');
+      if (!tile || !event.isPrimary || event.button !== 0 || bulkBinder != null) return;
+      press = { x:event.clientX, y:event.clientY, timer:setTimeout(() => {
+        if (tile.isConnected && S.tab === 'collection') {
+          select(tile.dataset.bulkItem);
+          suppressClick = true;
+        }
+        stopPress();
+      }, 450) };
+    });
+    window.addEventListener('pointermove', event => {
+      if (press && Math.hypot(event.clientX-press.x, event.clientY-press.y)>10) stopPress();
+    }, {passive:true});
+    for (const type of ['pointerup','pointercancel','blur']) window.addEventListener(type, stopPress);
+    gallery.addEventListener('contextmenu', event => {
+      if (event.target.closest('[data-bulk-item]') && (press || bulkBinder != null)) event.preventDefault();
+    });
+    gallery.addEventListener('click', event => {
+      const tile = event.target.closest('[data-bulk-item]');
+      if (!tile) return;
+      if (suppressClick && event.detail) { suppressClick = false; return; }
+      const button = tile.querySelector('.binder-art');
+      if (bulkBinder != null) select(tile.dataset.bulkItem);
+      else if (!button.dataset.key) openUnlinkedHolding(tile.dataset.bulkItem);
+      else openCatalogCard(button.dataset.key, button.dataset.printing, button.dataset.saleCondition, button.dataset.item);
+    });
+    function apply(destination, copy = false) {
+      if (!bulkSelected.size || !sameBinder(bulkBinder,currentCol()?.id)) return;
+      const lots = [...bulkSelected].flatMap(id=>bulkGroups.get(id) || []);
+      const copies = lots.reduce((sum,it)=>sum+C.qtyOf(it),0);
+      const count = copies + (copies===1?' copy':' copies');
+      if (destination == null && !confirm('Delete '+count+' from '+currentCol().name+'?')) return;
+      const disk = collectionState();
+      const binders = C.live(disk.rows.cols);
+      const target = binders.find(col=>sameBinder(col.id,destination));
+      const localItems = itemsIn(bulkBinder);
+      const savedItems = C.live(disk.rows.items).filter(it=>sameBinder(it.colId,bulkBinder));
+      const saved = new Map(savedItems.map(it=>[it.id,JSON.stringify(it)]));
+      if (!binders.some(col=>sameBinder(col.id,bulkBinder)) ||
+          (destination != null && (!target || sameBinder(destination,bulkBinder))) ||
+          localItems.length !== saved.size ||
+          localItems.some(it=>JSON.stringify(it)!==saved.get(it.id)) ||
+          lots.some(it=>JSON.stringify(it)!==saved.get(it.id))) {
+        applyCollection(disk); endBulk(); renderCollection();
+        status.textContent = 'Your binder changed. Select the cards again.';
+        return;
+      }
+      const chosen = new Set(lots.map(it=>it.id));
+      for (const it of localItems.filter(it=>chosen.has(it.id))) {
+        if (copy) {
+          S.items.push({ ...it, id:C.uid(), colId:target.id, updatedAt:Date.now() });
+          continue;
+        }
+        if (target) it.colId = target.id;
+        else it.deleted = 1;
+        it.updatedAt = Math.max(Date.now(), (Number(it.updatedAt)||0)+1);
+      }
+      const success = persistCollection();
+      endBulk(); renderCollection();
+      const verb = copy ? 'Copied ' : 'Moved ';
+      status.textContent = success ? (target?verb+count+' to '+target.name:'Deleted '+count)+'.' : '';
+    }
+    on('#bulk-delete', 'click', ()=>apply(null));
+    function chooseDestination(action) {
+      const label = action === 'copy' ? 'Copy' : 'Move';
+      $('#bulk-move-title').textContent = label + ' to binder';
+      $('#bulk-confirm-move').textContent = label;
+      $('#bulk-confirm-move').value = action;
+      $('#bulk-binder').innerHTML = liveCols().filter(col=>!sameBinder(col.id,bulkBinder))
+        .map(col=>`<option value="${esc(col.id)}">${esc(col.name)}</option>`).join('');
+      dialog.returnValue = '';
+      dialog.showModal();
+    }
+    on('#bulk-move', 'click', ()=>chooseDestination('move'));
+    on('#bulk-copy', 'click', ()=>chooseDestination('copy'));
+    dialog.addEventListener('close', ()=>{
+      if (['move','copy'].includes(dialog.returnValue)) apply($('#bulk-binder').value, dialog.returnValue==='copy');
+    });
+  }
+
   function renderColTable(col) {
     exportRows = [];
-    const tbody = $('#col-tbl tbody');
+    const previousGroups = bulkGroups;
+    bulkGroups = new Map();
     const gallery = $('#binder-gallery');
-    if (!col) { tbody.innerHTML = gallery.innerHTML = ''; return; }
+    if (!col) { gallery.innerHTML = ''; endBulk(); return; }
 
     const items = itemsIn(col.id);
     const query = searchWords($('#col-query').value);
@@ -2917,12 +3058,6 @@
     exportRows = rows;
     const v = C.valueOf(items, priceForKey);
 
-    // Binders this card could move to. Deciding to sell something you kept is
-    // routine, and the delete-and-re-add workaround destroyed seven fields —
-    // including cost basis and the pulled/bought flag, which would have
-    // recounted a bought card as a pull and inflated the rip scoreboard.
-    const others = liveCols().filter(c => !sameBinder(c.id, col.id));
-
     const rate = C.rateOf(col);
     const traded = col.kind === 'trade' && rate !== 100;
 
@@ -2934,14 +3069,15 @@
     $('#col-price-source').textContent = ['Raw market unless manually priced.',
       catalogDate()].filter(Boolean).join(' ');
 
-    gallery.innerHTML = galleryRows(rows).sort(compare).map(({ it, card, title, number, each, qty }) => {
+    gallery.innerHTML = galleryRows(rows).sort(compare).map(({ it, lots, card, title, number, each, qty }) => {
+      bulkGroups.set(String(it.id), lots);
       const state = C.isGraded(it) ? [it.grader, it.grade].join(' ') : it.cond;
       const printing = holdingPrinting(it, card);
       const finishLabel = printing == null && card?.alt_printing
         ? 'Confirm finish in Edit' : printing || (card ? 'Finish unavailable' : 'Catalog match needed');
-      return `<article class="binder-card">
+      return `<article class="binder-card" data-bulk-item="${esc(it.id)}">
         ${card ? `<button class="binder-art" type="button" data-item="${esc(it.id)}" data-key="${esc(it.key)}" data-printing="${esc(printing)}" data-sale-condition="${esc(it.cond || 'NM')}" aria-label="View ${esc(title)}">${cardArt(card)}</button>`
-          : '<div class="binder-art noart"><span>Artwork unavailable</span></div>'}
+          : '<button type="button" class="binder-art noart" aria-label="Edit unlinked holding"><span>Artwork unavailable</span></button>'}
         <div class="binder-card-info"><span class="binder-number">${esc(number)}</span><strong>${esc(title)}</strong>
           <span class="small muted">${esc(finishLabel)} · ${esc(state || 'Raw')}</span>
           <span class="holding-quantity" data-quantity="${qty}">${qty} ${qty === 1 ? 'copy' : 'copies'}</span>
@@ -2954,158 +3090,10 @@
       </article>`;
     }).join('') || '<p class="catalog-empty">' + (items.length ? 'No cards match these filters.' : 'This binder is empty. Find cards to start your collection.') + '</p>';
 
-    tbody.innerHTML = rows.map(({ it, card, title, number, each, qty }) => {
-      const graded = C.isGraded(it);
-      const manual = C.amount(it.value);
-      const printing = holdingPrinting(it, card);
-      const finishes = [card?.printing, card?.alt_printing?.printing].filter(Boolean);
-      return `<tr data-id="${esc(it.id)}">
-        <td><div class="cardcell">
-          ${card?.card_image ? `<img src="${esc(card.card_image)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : ''}
-          <div class="nm">${card ? `<button type="button" class="collection-card-link" data-key="${esc(it.key)}" data-printing="${esc(printing)}" data-sale-condition="${esc(it.cond || 'NM')}">${esc(title)}</button>` : `<b>${esc(title)}</b>`}
-            <span>${esc(number)}</span>
-            ${lastSoldReference(card, printing, it.cond || 'NM', graded)}
-            ${collectionSignalBadge(it, !!card)}</div>
-        </div></td>
-        <td data-l="Set"><span class="tag">${esc(card ? setShort(card.set_id) : '—')}</span></td>
-        <td data-l="State"><div class="holding-state">
-          ${finishes.length > 1 || printing && !finishes.includes(printing)
-            ? `<select class="it-printing" data-id="${esc(it.id)}" aria-label="Finish">
-                 <option value="" disabled${printing ? '' : ' selected'}>Confirm finish</option>
-                 ${printing && !finishes.includes(printing) ? `<option selected disabled>${esc(printing)} · unavailable</option>` : ''}
-                 ${finishes.map(finish => `<option value="${esc(finish)}"${printing === finish ? ' selected' : ''}>${esc(finish)}</option>`).join('')}
-               </select>`
-            : printing ? `<span class="holding-finish">${esc(printing)}</span>` : ''}
-          <select class="it-grader" data-id="${esc(it.id)}" aria-label="Grading company">
-            <option value="">Raw</option>
-            ${D.GRADERS.map(g => `<option value="${g}"${it.grader === g ? ' selected' : ''}>${g}</option>`).join('')}
-          </select>
-          ${graded
-            ? `<select class="it-grade" data-id="${esc(it.id)}" aria-label="Grade">
-                 ${[10,9.5,9,8.5,8,7,6,5,4,3,2,1].map(g =>
-                   `<option value="${g}"${String(it.grade) === String(g) ? ' selected' : ''}>${g}</option>`).join('')}
-               </select>`
-            : `<select class="it-cond" data-id="${esc(it.id)}" aria-label="Condition">
-                 ${D.CONDITIONS.map(c => `<option value="${c.code}"${it.cond === c.code ? ' selected' : ''}>${c.code}</option>`).join('')}
-               </select>`}
-        </div></td>
-        <td class="num" data-l="Qty"><input type="number" class="it-qty" data-id="${esc(it.id)}" min="0" step="1"
-          aria-label="Quantity for ${esc(title)}"
-             value="${qty}" style="width:62px;text-align:right;padding:4px 6px;font-size:12px"></td>
-        <td class="num" data-l="Each">${graded || manual != null
-            ? `<input type="number" class="it-value" data-id="${esc(it.id)}" min="0" step="0.01"
-                 placeholder="${graded ? 'graded $' : 'market'}" value="${manual ?? ''}"
-                 style="width:88px;text-align:right;padding:4px 6px;font-size:12px"
-                 title="${graded ? 'No free feed for graded prices — enter what it is worth' : 'Overrides the live market price'}">`
-            : each == null ? '—' : E.money(each, 2)}</td>
-        <td class="num" data-l="Paid ea."><input type="number" class="it-paid" data-id="${esc(it.id)}" min="0" step="0.01"
-             placeholder="—" value="${C.amount(it.paid) ?? ''}"
-             style="width:80px;text-align:right;padding:4px 6px;font-size:12px"
-             title="What you paid, per copy"></td>
-        <td class="num" data-l="Value"><b>${each == null ? '—' : E.money(each * qty, 2)}</b></td>
-        <td class="num acts" data-l="">
-          <select class="it-src" data-id="${esc(it.id)}" aria-label="Acquired by" title="Pulled cards count as winnings in the scoreboard">
-            <option value="pull"${it.src !== 'buy' ? ' selected' : ''}>pulled</option>
-            <option value="buy"${it.src === 'buy' ? ' selected' : ''}>bought</option>
-          </select>
-          ${others.length ? `
-          <select class="it-move" data-id="${esc(it.id)}" aria-label="Move to another binder">
-            <option value="">move…</option>
-            ${others.map(o => `<option value="${esc(o.id)}">→ ${esc(o.name)}</option>`).join('')}
-          </select>` : ''}
-          <button class="btn ghost small it-del" data-id="${esc(it.id)}">×</button></td>
-      </tr>`;
-    }).join('') || `<tr><td colspan="8" class="muted">${!items.length
-      ? 'This binder is empty. Find cards to add or open Quick add.'
-      : sellOnly && !collectionHistoryRun?.signals ? 'Checking market signals…' : 'No cards match these filters.'}</td></tr>`;
+    if (!sameBinder(bulkBinder, col.id) || [...bulkSelected].some(id =>
+      JSON.stringify(previousGroups.get(id)) !== JSON.stringify(bulkGroups.get(id)))) endBulk();
+    else paintBulk();
     renderCollectionSignals(items);
-
-    const find = id => S.items.find(x => String(x.id) === id);
-    const touch = it => { it.updatedAt = Date.now(); persistCollection(); renderCollection(); };
-
-    /**
-     * Bound what a number field will accept.
-     *
-     * Unbounded inputs let a held keypress turn a binder into $1.1bn, and a
-     * negative cost basis makes the scoreboard's return meaningless. Values
-     * are clamped rather than rejected so the edit is never silently lost.
-     */
-    const clamp = (raw, max) => {
-      const n = parseFloat(raw);
-      if (isNaN(n)) return null;
-      return Math.min(Math.max(n, 0), max);
-    };
-    const MAX_QTY = 9999, MAX_MONEY = 1000000;
-
-    $$('.it-qty').forEach(el => el.addEventListener('change', () => {
-      const it = find(el.dataset.id); if (!it) return;
-      const n = clamp(el.value, MAX_QTY);
-      if (n === null) { renderCollection(); return; }
-      if (n === 0) { it.deleted = 1; } else { it.qty = Math.round(n); }
-      touch(it);
-    }));
-    $$('.it-cond').forEach(el => el.addEventListener('change', () => {
-      const it = find(el.dataset.id); if (!it) return;
-      it.cond = el.value; touch(it);
-    }));
-    $$('.it-printing').forEach(el => el.addEventListener('change', () => {
-      const it = find(el.dataset.id); if (!it || !el.value) return;
-      it.printing = el.value; touch(it);
-    }));
-    $$('.it-grader').forEach(el => el.addEventListener('change', () => {
-      const it = find(el.dataset.id); if (!it) return;
-      it.grader = el.value;
-      // Graded copies have no market feed, so a fresh grade starts unpriced
-      // and waits for you to enter what it is worth.
-      it.grade = el.value ? (it.grade || 10) : '';
-      touch(it);
-    }));
-    $$('.it-grade').forEach(el => el.addEventListener('change', () => {
-      const it = find(el.dataset.id); if (!it) return;
-      it.grade = el.value; touch(it);
-    }));
-    $$('.it-paid').forEach(el => el.addEventListener('change', () => {
-      const it = find(el.dataset.id); if (!it) return;
-      it.paid = clamp(el.value, MAX_MONEY); touch(it);
-    }));
-    $$('.it-value').forEach(el => el.addEventListener('change', () => {
-      const it = find(el.dataset.id); if (!it) return;
-      it.value = clamp(el.value, MAX_MONEY); touch(it);
-    }));
-    $$('.it-src').forEach(el => el.addEventListener('change', () => {
-      const it = find(el.dataset.id); if (!it) return;
-      it.src = el.value; touch(it);
-    }));
-    $$('.it-move').forEach(el => el.addEventListener('change', () => {
-      const it = find(el.dataset.id);
-      const dest = liveCols().find(col => sameBinder(col.id, el.value));
-      if (!it || !dest) return;
-
-      // Preserve distinct purchase lots, valuations and notes.
-      const twin = C.live(S.items).find(x =>
-        x.id !== it.id && sameBinder(x.colId, dest.id) && String(x.key) === String(it.key) &&
-        holdingPrinting(it) != null && holdingPrinting(x) === holdingPrinting(it) &&
-        x.cond === it.cond && x.grader === it.grader &&
-        String(x.grade) === String(it.grade) && x.src === it.src &&
-        C.amount(x.paid) === C.amount(it.paid) && C.amount(x.value) === C.amount(it.value) &&
-        (x.note || '') === (it.note || '') && C.qtyOf(x) + C.qtyOf(it) <= MAX_QTY);
-
-      if (twin) {
-        twin.qty = C.qtyOf(twin) + C.qtyOf(it);
-        twin.updatedAt = Date.now();
-        it.deleted = 1;
-        it.updatedAt = Date.now();
-      } else {
-        it.colId = dest.id;
-        it.updatedAt = Date.now();
-      }
-      persistCollection();
-      renderCollection();
-    }));
-    $$('.it-del').forEach(el => el.addEventListener('click', () => {
-      const it = find(el.dataset.id); if (!it) return;
-      it.deleted = 1; touch(it);
-    }));
   }
 
   /* ---- persistence and backup -------------------------------------------- */
@@ -4625,11 +4613,19 @@
     return it;
   }
 
+  let openUnlinkedHolding;
   function wireHoldingEditor() {
     const field = name => $('#holding-' + name);
     const lot = field('lot'), form = field('editor');
     const options = values => [...new Set(values)].map(value => [value, value]);
-    let original;
+    let original, legacyKey = null;
+    const legacyDialog = $('#unlinked-holding');
+    const editorLots = () => legacyKey == null ? catalogHoldings() : holdingsFor(legacyKey);
+    legacyDialog.addEventListener('close', () => {
+      legacyKey = null;
+      form.hidden = true;
+      field('edit').after(form);
+    });
 
     function updateGrade() {
       const graded = !!field('grader').value;
@@ -4639,12 +4635,12 @@
     }
 
     function loadLot() {
-      const it = catalogHoldings().find(item => String(item.id) === lot.value);
+      const it = editorLots().find(item => String(item.id) === lot.value);
       if (!it) return finish('Holding unavailable.');
       original = JSON.stringify(it);
       const card = S.byKey[it.key], printing = holdingPrinting(it) || '';
       catalogOptions(field('binder'), liveCols().map(col => [col.id, col.name]));
-      catalogOptions(field('finish'), [...new Set([printing,card.printing,card.alt_printing?.printing])]
+      catalogOptions(field('finish'), [...new Set([printing,card?.printing,card?.alt_printing?.printing])]
         .filter(value => value != null).map(value => [value, value || 'Unspecified']));
       catalogOptions(field('grader'), [['','Raw'], ...options([...D.GRADERS, it.grader].filter(Boolean))]);
       catalogOptions(field('grade'), options([10,9.5,9,8.5,8,7,6,5,4,3,2,1,it.grade].filter(Boolean).map(String)));
@@ -4657,6 +4653,11 @@
     }
 
     function finish(message = '') {
+      if (legacyKey != null) {
+        legacyDialog.close();
+        $('#bulk-status').textContent = message;
+        return;
+      }
       form.hidden = true;
       $('#catalog-add').hidden = $('#catalog-ownership').hidden = false;
       renderCatalogOwnership(message);
@@ -4666,7 +4667,7 @@
     function save(remove) {
       const disk = collectionState().rows;
       const binder = liveCols().find(col => sameBinder(col.id, field('binder').value));
-      const it = editableHolding(catalogHoldings(), lot.value, original, disk, binder);
+      const it = editableHolding(editorLots(), lot.value, original, disk, binder);
       if (!it) {
         finish('Holding or binder changed. Reopen the editor to try again.');
         return;
@@ -4683,6 +4684,11 @@
       }
       it.updatedAt = Date.now();
       if (!persistCollection()) return finish('Changes could not be saved.');
+      if (legacyKey != null) {
+        renderCollection();
+        finish(remove ? 'Holding removed.' : 'Saved in ' + binder.name + ' · ×' + it.qty);
+        return;
+      }
       preferredHolding = remove ? null : lot.value;
       clearCatalogFeedback();
       if (!remove) {
@@ -4695,9 +4701,9 @@
       finish(remove ? 'Holding removed.' : 'Saved in ' + binder.name + ' · ×' + it.qty);
     }
 
-    field('edit').addEventListener('click', () => {
-      const rows = catalogHoldings();
-      const selected = rows.find(it => String(it.id) === preferredHolding) ||
+    function openEditor(preferred) {
+      const rows = editorLots();
+      const selected = rows.find(it => String(it.id) === preferred) ||
         rows.find(it => sameBinder(it.colId, $('#catalog-binder').value) && holdingPrinting(it) === catalogPrinting) ||
         rows.find(it => holdingPrinting(it) === catalogPrinting) || rows[0];
       if (!selected) return finish('Holding unavailable.');
@@ -4708,11 +4714,22 @@
         C.amount(it.paid) == null ? '' : E.money(it.paid,2) + ' paid'
       ].filter(Boolean).join(' · ')]));
       lot.value = selected.id;
-      field('edit').hidden = $('#catalog-add').hidden = $('#catalog-ownership').hidden = true;
+      if (legacyKey == null) field('edit').hidden = $('#catalog-add').hidden = $('#catalog-ownership').hidden = true;
       form.hidden = false;
       loadLot();
       form.scrollIntoView({block:'nearest'});
-    });
+    }
+    field('edit').addEventListener('click', () => openEditor(preferredHolding));
+    openUnlinkedHolding = id => {
+      const item = itemsIn(S.curCol).find(it => String(it.id) === id);
+      if (!item) return;
+      legacyKey = item.key;
+      $('#unlinked-title').textContent = C.legacyIdentity(item.key)?.name || 'Edit unlinked holding';
+      legacyDialog.append(form);
+      legacyDialog.showModal();
+      openEditor(id);
+      lot.focus();
+    };
     lot.addEventListener('change', loadLot);
     field('grader').addEventListener('change', updateGrade);
     field('cancel').addEventListener('click', () => finish());
@@ -5396,6 +5413,7 @@
   }
 
   function switchTab(tab, remember = true) {
+    if (bulkBinder != null && tab !== 'collection') endBulk();
     tab = Object.hasOwn(NAV.routes, tab) ? tab : 'library';
     const leavingPanel = window.history?.state?.oqPanel;
     if (leavingPanel) $('.slide-panel[open]')?.close();
@@ -5553,20 +5571,7 @@
         $('#tabs [aria-current="page"]')?.focus({preventScroll:true});
       }
     });
-    on('#collection-mode', 'click', event => {
-      const button = event.target.closest('[data-binder-mode]');
-      if (!button) return;
-      const editing = button.dataset.binderMode === 'table';
-      $$('#collection-mode button').forEach(option => {
-        option.setAttribute('aria-pressed', String(option === button));
-      });
-      $('#binder-gallery').hidden = editing;
-      $('#binder-table').hidden = !editing;
-    });
-    on('#binder-gallery', 'click', event => {
-      const button = event.target.closest('[data-key]');
-      if (button) openCatalogCard(button.dataset.key, button.dataset.printing, button.dataset.saleCondition, button.dataset.item);
-    });
+    wireBulkSelection();
     on('#tabs', 'keydown', event => {
       const index = tabs.indexOf(event.target);
       if (index < 0) return;
@@ -5630,10 +5635,6 @@
     on('#col-sell', 'click', e => {
       e.currentTarget.setAttribute('aria-pressed', String(e.currentTarget.getAttribute('aria-pressed') !== 'true'));
       renderColTable(currentCol());
-    });
-    on('#col-tbl', 'click', e => {
-      const button = e.target.closest('button[data-key]');
-      if (button) openCatalogCard(button.dataset.key, button.dataset.printing, button.dataset.saleCondition, button.closest('tr').dataset.id);
     });
     on('#col-new', 'click', () => {
       const name = prompt('Name this binder', 'New binder');

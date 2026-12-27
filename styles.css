@@ -736,7 +736,6 @@ table.tbl tbody tr.clickable { cursor: pointer; }
    technically visible, completely unusable. With a min-width it keeps readable
    columns and scrolls sideways, which is the correct behaviour on a narrow
    screen. No effect on desktop, where they already exceed these widths. */
-#col-tbl  { min-width: 860px; }
 #sig-tbl  { min-width: 800px; }
 #sets-tbl { min-width: 740px; }
 
@@ -923,7 +922,7 @@ footer.foot { border-top: 1px solid var(--line-soft); margin-top: 40px; padding:
   /* These min-widths exist so the DESKTOP table stays readable inside its
      horizontal scroller. In card mode they do the opposite — they force the
      table wider than the phone and clip every card at the right edge. */
-  #col-tbl, #sig-tbl, #sets-tbl { min-width: 0; width: 100%; }
+  #sig-tbl, #sets-tbl { min-width: 0; width: 100%; }
 
   table.tbl { display: block; width: 100%; }
   table.tbl thead { display: none; }
@@ -1305,8 +1304,7 @@ button.btn:hover { color: var(--ink); }
 .collection-history { margin: 0; background: var(--panel); }
 .collection-history .history-chart:not([hidden]) { height: 148px; }
 .collection-workspace { display: grid; grid-template-columns: minmax(170px, 215px) minmax(0, 1fr); gap: 14px; }
-.collection-mode { margin: 10px 12px 0; width: fit-content; }
-#binder-table { margin-top: 10px; }
+
 .binder-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(122px, 1fr)); gap: 12px; padding: 12px; }
 .binder-card { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line-soft); border-radius: 10px; overflow: hidden; background: var(--bg-2); }
 .binder-art { display: block; width: 100%; aspect-ratio: 5 / 7; border: 0; padding: 5px; background: #e4ebf9; }
@@ -1329,11 +1327,7 @@ button.binder-art { cursor: pointer; }
 #catalog-market > .signal-price-context { font-size: 13px; margin: 8px 0 12px; }
 .collection-signal { display: inline-block; width: fit-content; max-width: 100%; padding: 3px 8px; font: 600 12px/1.3 var(--sans); white-space: normal; }
 .collection-signal[data-call="Checking"], .collection-signal[data-call="Unavailable"], .collection-signal[data-call="Insufficient data"] { color: var(--ink-2); background: var(--panel-2); }
-.holding-state { display: flex; align-items: center; gap: 6px; }
-.holding-state select, #col-tbl .acts select { width: auto; min-width: 68px; font-size: 13px; }
-.holding-state .it-printing { max-width: 132px; }
 .holding-finish { color: var(--ink-3); font-size: 12px; }
-#col-tbl .it-src, #col-tbl .it-move { min-width: 83px; }
 .binder, .scanner-card { background: var(--panel); }
 .binder[aria-pressed="true"] { background: #edf3fe; }
 #sig-results { grid-template-columns: minmax(0, 1fr); }
@@ -1523,7 +1517,6 @@ select:hover:enabled { border-color: var(--sea); }
   .sets-sort-mobile { display: block; margin: 12px 0 0; }
   #score-body .tbl-scroll { max-height: none !important; }
   #col-query { flex-basis: 120px; }
-  .holding-state { justify-content: flex-end; flex-wrap: wrap; min-width: 0; }
   .watch-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
@@ -2158,8 +2151,6 @@ select:hover:enabled { border-color: var(--sea); }
   .v4-shell .collection-tools { display:grid; grid-template-columns:minmax(0,1fr) minmax(88px,auto); }
   #col-query,#col-signal-status { grid-column:1/-1; width:100%; }
   #col-sort { width:100%; }
-  .collection-mode { width:auto; }
-  .collection-mode button { flex:1; }
   #catalog-dialog .catalog-signal-heading { gap:5px; }
   #catalog-dialog #catalog-chart-jump { font-size:13px; padding:0 2px; }
   #catalog-dialog #catalog-call { font-size:12px; padding:5px 7px; }
@@ -2308,3 +2299,19 @@ dialog.insight-sheet {
   #binder-holdings #col-sort { width:100%; min-width:0; }
   #binder-holdings #col-query { grid-column:1/-1; }
 }
+
+.binder-selection-tools { display:flex; align-items:center; justify-content:flex-end; gap:8px; flex-wrap:wrap; padding:5px 10px; }
+#bulk-status { font-size:.85rem; }
+#bulk-status:empty { display:none; }
+.binder-card[data-bulk-item] { position:relative; user-select:none; -webkit-touch-callout:none; }
+.binder-card[data-bulk-item] img { -webkit-user-drag:none; }
+.binder-card.selecting::before { content:''; position:absolute; top:6px; left:6px; z-index:2; width:23px; height:23px; background:#172133db; border:2px solid white; border-radius:50%; pointer-events:none; }
+.binder-card.selected::before { content:'✓'; color:#15262b; background:#99e7d9; text-align:center; line-height:20px; font-weight:bold; }
+.binder-card.selected { outline:2px solid #79bdb1; outline-offset:-2px; }
+#bulk-actions:not([hidden]) { display:flex; position:sticky; bottom:0; z-index:5; align-items:center; justify-content:flex-end; gap:6px; flex-wrap:wrap; padding:8px; background:var(--panel,#262b36); border:1px solid var(--line,#626979); border-radius:10px; }
+#bulk-count { margin-right:auto; font-size:.85rem; }
+#bulk-delete { color:var(--red,#dd4444); }
+#unlinked-holding, #bulk-destination { width:min(330px,90vw); padding:16px; border-radius:16px; color:var(--ink); background:var(--panel); }
+#unlinked-holding h2, #bulk-destination h2 { margin:0 0 12px; }
+#bulk-destination footer { display:flex; justify-content:flex-end; gap:8px; margin-top:14px; }
+@media (max-width:760px) { #bulk-actions:not([hidden]) { position:fixed; bottom:calc(74px + env(safe-area-inset-bottom)); left:8px; right:8px; z-index:99; } }

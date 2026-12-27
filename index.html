@@ -41,7 +41,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="icons/jolly-roger-apple-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/jolly-roger-192.png">
 
-<link rel="stylesheet" href="styles.css?v=4.9.4">
+<link rel="stylesheet" href="styles.css?v=4.9.7">
 <link rel="stylesheet" href="filters.css?v=4.9.3">
 </head>
 <body class="v4-shell" data-page="library">
@@ -505,21 +505,26 @@
                 <div id="export-files"></div>
               </div>
             </dialog>
-            <div class="segmented collection-mode" id="collection-mode" role="group" aria-label="Binder view">
-              <button type="button" data-binder-mode="gallery" aria-pressed="true">Gallery</button>
-              <button type="button" data-binder-mode="table" aria-pressed="false">Edit holdings</button>
+            <div class="binder-selection-tools">
+              <button class="btn small" id="bulk-select" type="button">Select cards</button>
+              <span id="bulk-status" role="status"></span>
             </div>
             <div class="binder-gallery" id="binder-gallery"></div>
-            <div class="tbl-scroll" id="binder-table" hidden>
-              <table class="tbl" id="col-tbl">
-                <thead><tr>
-                  <th>Card</th><th>Set</th><th>State</th>
-                  <th class="num">Qty</th><th class="num">Each</th><th class="num">Paid ea.</th>
-                  <th class="num">Value</th><th></th>
-                </tr></thead>
-                <tbody></tbody>
-              </table>
+            <div id="bulk-actions" hidden>
+              <strong id="bulk-count" aria-live="polite"></strong>
+              <button class="btn small" id="bulk-move" type="button">Move</button>
+              <button class="btn small" id="bulk-copy" type="button">Copy to</button>
+              <button class="btn small" id="bulk-delete" type="button">Delete</button>
+              <button class="btn small" id="bulk-cancel" type="button">Cancel</button>
             </div>
+            <dialog id="unlinked-holding" aria-labelledby="unlinked-title"><h2 id="unlinked-title">Edit holding</h2></dialog>
+            <dialog id="bulk-destination" aria-labelledby="bulk-move-title">
+              <form method="dialog">
+                <h2 id="bulk-move-title">Move to binder</h2>
+                <label class="fld"><span>Destination</span><select id="bulk-binder"></select></label>
+                <footer><button class="btn" value="cancel">Cancel</button><button class="btn primary" id="bulk-confirm-move" value="move">Move</button></footer>
+              </form>
+            </dialog>
           </div>
 
           <div class="panel-links"><button class="panel-link" type="button" data-panel="quick-add" aria-haspopup="dialog"><strong>Quick add</strong></button></div>
@@ -805,6 +810,6 @@ if ('serviceWorker' in navigator) {
 <script src="backup.js?v=4.9.4"></script>
 <script src="navigation.js?v=4.9.3"></script>
 <script src="collection-progress.js?v=4.5.0"></script>
-<script src="app.js?v=4.9.6"></script>
+<script src="app.js?v=4.9.7"></script>
 </body>
 </html>

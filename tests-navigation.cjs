@@ -42,7 +42,7 @@ function routesHarness() {
   const views = Object.keys(NAV.routes).map(route => node({dataset:{view:route}}));
   const state = {tab:'library',cards:[],catalogGroups:[],products:[],catalogScope:null,catalogReturn:'library',routeScroll:{},searchBrowse:{query:'',group:'',rarity:'',type:'',color:'',sort:'match',limit:48},setBrowse:{key:null,query:'',rarity:'',type:'',color:'',sort:'number',kind:'cards',limit:48}};
   const history = { state:null, pushState(value) { this.state=value;entries.push(value); }, replaceState(value) { this.state=value;entries.push(value); } };
-  const context = vm.createContext({ NAV, S:state, $, $$:selector => selector==='#tabs button'?tabs:views,
+  const context = vm.createContext({ NAV, S:state, bulkBinder:null, $, $$:selector => selector==='#tabs button'?tabs:views,
     document:{body:{dataset:{}}}, window:{history,scrollY:0,scrollTo(options){scrolls.push(options.top);},addEventListener(type,fn){listeners[type]=fn;}}, location:{href:'http://localhost/'},
     renderActive:()=>renders.push(state.tab),wireCollapsibles(){},renderCatalogResults(){},catalogFilters:['set','rarity','type','color'],CATALOG_PAGE:48 });
   const start=app.indexOf('  function routeSnapshot('),end=app.indexOf('  function renderActive(',start);

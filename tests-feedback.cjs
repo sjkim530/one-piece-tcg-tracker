@@ -204,3 +204,73 @@ test('early settings initialization tolerates old markup and contains a backup w
     if (failing) assert.match(status.textContent, /Reload the app/);
   }
 });
+
+function bulkFixture() {
+  const h = harness();
+  const c = h.context;
+  const items = [
+    {id:'one',colId:'keep',key:'a',qty:1,paid:10,note:'gift'},
+    {id:'two',colId:'keep',key:'a',qty:2,paid:20},
+    {id:'three',colId:'keep',key:'b',qty:4}
+  ];
+  h.state.items = items;
+  h.state.cols.push({id:'sell',name:'Sell'});
+  const disk = structuredClone(h.state);
+  const listeners = new Map();
+  for (const name of ['#bulk-destination','#binder-gallery']) {
+    h.$(name).addEventListener = (event,fn)=>listeners.set(name+event,fn);
+  }
+  Object.assign(c,{collectionState:()=>({rows:disk}),applyCollection() {},$$:()=>[],
+    document:{addEventListener(){}},window:{addEventListener(){}}});
+  vm.runInContext("wireBulkSelection(); bulkGroups.set('one',S.items.slice(0,2)); bulkSelected.add('one'); bulkBinder='keep';",c);
+  return {h,c,items,disk,move(action='move') {
+    h.$('#bulk-destination').returnValue=action;
+    h.$('#bulk-binder').value='sell';
+    listeners.get('#bulk-destinationclose')();
+  }};
+}
+
+test('bulk move keeps grouped lots, metadata and quantities intact and saves once', () => {
+  const {h,items,move}=bulkFixture();
+  move();
+  assert.deepEqual(items.map(it=>it.colId),['sell','sell','keep']);
+  assert.deepEqual(items.map(it=>it.qty),[1,2,4]);
+  assert.equal(items[0].note,'gift');
+  assert.equal(items[1].paid,20);
+  assert.equal(h.saves(),1);
+});
+
+test('copying grouped lots retains the originals and gives destination lots independent IDs', () => {
+  const {h,items,move}=bulkFixture();
+  const originals=structuredClone(items);
+  move('copy');
+  assert.deepEqual(items.slice(0,3),originals);
+  assert.equal(items.length,5);
+  assert.equal(new Set(items.map(it=>it.id)).size,5);
+  for (const [index,copy] of items.slice(3).entries()) {
+    assert.equal(copy.colId,'sell');
+    for (const [field,value] of Object.entries(originals[index])) {
+      if (field!=='id' && field!=='colId') assert.equal(copy[field],value);
+    }
+  }
+  assert.equal(h.saves(),1);
+});
+
+test('bulk delete honors cancellation and refuses to overwrite concurrent binder changes', () => {
+  const {h,c,items,disk}=bulkFixture();
+  c.confirm=()=>false;
+  h.emit('#bulk-delete','click');
+  assert.equal(h.saves(),0);
+  c.confirm=()=>true;
+  disk.items[0].qty++;
+  h.emit('#bulk-delete','click');
+  assert.equal(h.saves(),0);
+  assert.ok(items.every(it=>!it.deleted));
+});
+
+test('confirmed bulk delete marks every selected lot and preserves other holdings', () => {
+  const {h,items}=bulkFixture();
+  h.emit('#bulk-delete','click');
+  assert.deepEqual(items.map(it=>!!it.deleted),[true,true,false]);
+  assert.equal(h.saves(),1);
+});
