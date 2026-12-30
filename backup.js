@@ -38,8 +38,8 @@ const OQ_BACKUP = (() => {
 
   function decode(raw) {
     const backup = JSON.parse(raw);
-    if (backup?.format !== format || ![1, 2, 3].includes(backup.version)) {
-      throw new Error('Choose a Grand Line Vault version 1, 2 or 3 backup.');
+    if (backup?.format !== format || ![1, 2, 3, 4].includes(backup.version)) {
+      throw new Error('Choose a Grand Line Vault version 1 through 4 backup.');
     }
     const data = {};
     for (const [name, allowed] of Object.entries(fields)) {
@@ -69,11 +69,17 @@ const OQ_BACKUP = (() => {
         return clean;
       });
     }
+    if (backup.version === 4) {
+      const marks = backup.data.srChecklist;
+      if (!Array.isArray(marks) || !marks.every(id => text(id) && key(id)) || new Set(marks).size !== marks.length)
+        throw new Error('Invalid SR checklist in backup.');
+      data.srChecklist = marks;
+    }
     return data;
   }
 
   const encode = (data, date = new Date()) =>
-    JSON.stringify({ format, version: 3, savedAt: date.toISOString(), data }) + '\n';
+    JSON.stringify({ format, version: data.srChecklist ? 4 : 3, savedAt: date.toISOString(), data }) + '\n';
 
   async function readFile(file) {
     if (file.size > limit) throw new Error('The backup file is larger than 8 MB.');

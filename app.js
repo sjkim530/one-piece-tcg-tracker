@@ -6,7 +6,7 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '4.9.7';
+  const APP_VERSION = '4.9.8';
   const NAV = OQ_NAV;
   const lastSold = OQ_LAST_SOLD.create({ base: () => SRC.base() });
 
@@ -101,7 +101,8 @@
 
   function backupData() {
     const snapshot = collectionState();
-    return { ...snapshot.rows, watch: userRecords(snapshot, 'watch'), comps: userRecords(snapshot, 'comps') };
+    return { ...snapshot.rows, watch: userRecords(snapshot, 'watch'), comps: userRecords(snapshot, 'comps'),
+      ...(snapshot.srChecklist?.length ? {srChecklist:snapshot.srChecklist} : {}) };
   }
 
   const backup = OQ_BACKUP.create({ read: backupData,
@@ -2478,7 +2479,51 @@
     });
   }
 
+  function renderSrChecklist() {
+    if (!$('#sr-master').open) return;
+    const cards = Object.values(S.byKey).filter(card => /^(sr|super rare)$/i.test(String(card.rarity).trim()));
+    const marks = new Set(collectionState().srChecklist || []);
+    const sets = new Map(cards.map(card => [String(card.set_id), card.set_name || String(card.set_id)]));
+    const picker = $('#sr-set'), selected = picker.value;
+    picker.innerHTML = '<option value="">All sets</option>' + [...sets].sort((a,b)=>a[1].localeCompare(b[1]))
+      .map(([id,name]) => `<option value="${esc(id)}">${esc(name)}</option>`).join('');
+    if (sets.has(selected)) picker.value = selected;
+    const visible = cards.filter(card => !picker.value || String(card.set_id) === picker.value)
+      .sort((a,b)=>String(a.card_set_id).localeCompare(String(b.card_set_id)) || a.card_name.localeCompare(b.card_name));
+    $('#sr-progress').textContent = visible.length
+      ? visible.filter(card=>marks.has(E.cardKey(card))).length + ' of ' + visible.length + ' marked'
+      : 'No Super Rares in the loaded catalog.';
+    $('#sr-grid').innerHTML = visible.map(card => {
+      const id = E.cardKey(card), owned = marks.has(id);
+      return `<button type="button" class="sr-tile" aria-pressed="${owned}" data-sr-key="${esc(id)}">
+        <span class="sr-art">${card.card_image ? `<img src="${esc(card.card_image)}" loading="lazy" alt="">` : 'Artwork unavailable'}<b aria-hidden="true">${owned?'✓':'+'}</b></span>
+        <strong>${esc(card.card_name)}</strong><small>${esc(card.card_set_id || '')}</small></button>`;
+    }).join('');
+  }
+
+  function wireSrChecklist() {
+    on('#sr-master','panelopen',renderSrChecklist);
+    on('#sr-set','change',renderSrChecklist);
+    on('#sr-grid','click',event=>{
+      const button = event.target.closest('[data-sr-key]');
+      if (!button) return;
+      const id = button.dataset.srKey, marks = new Set(collectionState().srChecklist || []);
+      if (button.getAttribute('aria-pressed') === 'true') marks.delete(id);
+      else marks.add(id);
+      if (!saveUserRecords('srChecklist',[...marks])) {
+        $('#sr-progress').textContent = 'Could not save this change. Try again.';
+        return;
+      }
+      button.setAttribute('aria-pressed', String(marks.has(id)));
+      $('b',button).textContent = marks.has(id) ? '✓' : '+';
+      const tiles = $$('[data-sr-key]', $('#sr-grid'));
+      $('#sr-progress').textContent = tiles.filter(tile => tile.getAttribute('aria-pressed') === 'true').length +
+        ' of ' + tiles.length + ' marked';
+    });
+  }
+
   function renderCollection() {
+    renderSrChecklist();
     const col = currentCol();
     renderBinders();
     renderMigrationReport();
@@ -3202,7 +3247,7 @@
         const copies = C.live(data.items).reduce((sum, item) => sum + C.qtyOf(item), 0);
         $('#backup-preview-text').textContent = `Replace this device’s saved data with ${C.live(data.cols).length} binders, ` +
           `${copies.toLocaleString()} card copies, ${C.live(data.opens).length} opening entries, ${C.live(data.transactions).length} transaction entries, ` +
-          `${data.watch.length} watched printings, and ${data.comps.length} eBay sales?`;
+          `${data.watch.length} watched printings, ${data.comps.length} eBay sales, and ${data.srChecklist?.length || 0} marked SR cards?`;
         preview.hidden = false;
         $('#backup-cancel').focus();
       } catch (error) {
@@ -3212,8 +3257,8 @@
     });
     on('#backup-apply', 'click', () => {
       if (!candidate) return;
-      const { watch, comps, ...rows } = candidate;
-      const next = { rows, watch, comps, watchAlertEpoch: C.uid() };
+      const { watch, comps, srChecklist = [], ...rows } = candidate;
+      const next = { rows, watch, comps, srChecklist, watchAlertEpoch: C.uid() };
       if (!writeCollection(next)) {
         status.textContent = 'Restore could not be saved. Free up browser storage and try again.';
         return;
@@ -5528,6 +5573,7 @@
   function wire() {
     wireSelectLabels();
     wireCardExport();
+    wireSrChecklist();
     wireInsights();
     wireSlidePanels(); // Handle modal Back before restoring the previous page.
     const tabs = $$('#tabs button');

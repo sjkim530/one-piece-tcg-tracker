@@ -41,7 +41,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="icons/jolly-roger-apple-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/jolly-roger-192.png">
 
-<link rel="stylesheet" href="styles.css?v=4.9.7">
+<link rel="stylesheet" href="styles.css?v=4.9.8">
 <link rel="stylesheet" href="filters.css?v=4.9.3">
 </head>
 <body class="v4-shell" data-page="library">
@@ -434,10 +434,16 @@
       <div class="collection-overview">
       <div id="col-stats" class="collection-stats"></div>
       <div class="panel-links">
+        <button class="panel-link" type="button" data-panel="sr-master" aria-haspopup="dialog"><strong>SR master set</strong></button>
         <button class="panel-link" type="button" data-panel="value-history" aria-haspopup="dialog"><strong>Value history</strong></button>
         <button class="panel-link" type="button" data-panel="col-transactions" aria-haspopup="dialog"><strong>Transactions</strong><span id="col-transactions-summary"></span></button>
         <button class="panel-link" type="button" data-panel="opening-results" aria-haspopup="dialog"><strong>Has ripping paid?</strong><span id="score-sub"></span></button>
       </div>
+      <dialog class="slide-panel" id="sr-master" aria-labelledby="sr-title">
+        <header><button type="button" data-panel-close aria-label="Back" autofocus></button><h2 id="sr-title">SR master set</h2></header>
+        <div class="panel-b"><label class="fld"><span>Set</span><select id="sr-set"></select></label>
+          <p id="sr-progress" role="status"></p><div id="sr-grid"></div></div>
+      </dialog>
       <dialog class="slide-panel collection-history" id="value-history" aria-labelledby="value-history-title">
         <header><button type="button" data-panel-close aria-label="Back" autofocus></button><h2 id="value-history-title">Value history</h2></header>
         <div class="panel-b">
@@ -807,9 +813,9 @@ if ('serviceWorker' in navigator) {
 <script src="transactions.js?v=4.5.0"></script>
 <script src="excel-export.js?v=4.9.6"></script>
 <script src="card-export.js?v=4.9.6"></script>
-<script src="backup.js?v=4.9.4"></script>
+<script src="backup.js?v=4.9.8"></script>
 <script src="navigation.js?v=4.9.3"></script>
 <script src="collection-progress.js?v=4.5.0"></script>
-<script src="app.js?v=4.9.7"></script>
+<script src="app.js?v=4.9.8"></script>
 </body>
 </html>

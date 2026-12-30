@@ -151,3 +151,13 @@ test('backup primitive allowlist drops unknown data and rejects dangerous own pr
     assert.throws(() => B.decode(file({ ...empty(), transactions: [record] })), /invalid/);
   }
 });
+
+test('SR artwork marks round trip independently of holdings and reject ambiguous marks', () => {
+  const data={...empty(), srChecklist:['1201','1202']};
+  const raw=B.encode(data);
+  assert.equal(JSON.parse(raw).version,4);
+  assert.deepEqual(decode(raw),data);
+  for (const marks of [['1201','1201'],[null],{}]) {
+    assert.throws(()=>decode(B.encode({...data,srChecklist:marks})),/checklist/);
+  }
+});
