@@ -298,7 +298,7 @@ window.SRC = (function () {
     }
 
     const abbr = (group.abbreviation || '').trim();
-    const newBooster = abbr.match(/^(OP|EB|PRB)-?(\d{2})$/i);
+    const newBooster = abbr.match(/^(OP|EB|PRB|PEB)-?(\d{2})$/i);
     if (newBooster) {
       const id = newBooster[1].toUpperCase() + '-' + newBooster[2];
       return { ...catalog, id, group: group.groupId, name: group.name, short: abbr,

@@ -6,7 +6,7 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '4.9.10';
+  const APP_VERSION = '4.9.11';
   const NAV = OQ_NAV;
   const lastSold = OQ_LAST_SOLD.create({ base: () => SRC.base() });
 
@@ -2498,24 +2498,44 @@
   }
 
   function srChecklistSets(cards, groups) {
+    // Same-day entries follow the collector's preferred checklist order.
+    const releases = [
+      ['2022-12-02','OP01 ST01 ST02 ST03 ST04'],
+      ['2023-02-03','ST05'], ['2023-03-10','OP02 ST06'], ['2023-06-30','OP03 ST07'],
+      ['2023-08-11','ST08 ST09'], ['2023-09-22','OP04'], ['2023-11-10','ST10'], ['2023-12-08','OP05'],
+      ['2024-02-02','ST11'], ['2024-03-15','OP06 ST12'], ['2024-04-19','ST13'],
+      ['2024-05-03','EB01'], ['2024-06-28','OP07'], ['2024-08-16','ST14'], ['2024-09-13','OP08'],
+      ['2024-10-25','ST15 ST16 ST17 ST18 ST19 ST20'], ['2024-11-08','PRB01'], ['2024-12-13','OP09'],
+      ['2025-03-14','ST21'], ['2025-03-21','OP10'], ['2025-05-09','EB02'],
+      ['2025-06-06','OP11 ST23 ST24 ST25 ST26 ST27 ST28'], ['2025-08-22','OP12'],
+      ['2025-09-05','ST22'], ['2025-10-03','PRB02'], ['2025-11-07','OP13'],
+      ['2026-01-16','OP14 ST29'], ['2026-02-20','EB03'],
+      // Group the EB04 numbers from both bundles immediately after OP15.
+      ['2026-04-03','OP15 EB04'], ['2026-06-12','OP16 ST30'], ['2026-07-31','ST31 ST32 ST33 ST34 ST35 ST36'],
+      ['2026-08-28','OP17'], ['2026-10-30','EB05'], ['2026-11-20','OP18'], ['2026-12-18','ST37 ST38'],
+      ['2027-01-29','EB06'], ['2027-03-05','OP19'], ['2027-04-23','PEB01']
+    ];
+    const timeline = new Map(releases.flatMap(([date,codes]) =>
+      codes.split(' ').map((code,index) => [code,{date,index}])));
     const byGroup = new Map(groups.map(group => [String(group.group),group]));
     const sets = new Map();
     for (const card of cards) {
-      const id = String(card.set_id);
+      const prefix = card.card_set_id.split('-')[0].toUpperCase();
+      const id = prefix.replace(/(\d+)$/, '-$1');
       if (!sets.has(id)) {
-        const code = (id.match(/[A-Z]+-?\d+/gi) || [id])
-          .map(part => part.replace(/^([a-z]+)-?(\d+)$/i,'$1-$2').toUpperCase()).join(' / ');
-        sets.set(id, {id, code, name:card.set_name || '', date:'', cards:[]});
+        const group = byGroup.get(String(card.groupId));
+        const release = timeline.get(prefix);
+        const name = prefix === 'EB04' ? 'Included with OP-14 and OP-15' : (card.set_name || '')
+          .replace(new RegExp('^'+id.replace('-','-?')+'\\s*[:–—-]\\s*','i'),'');
+        sets.set(id,{id,code:id,name,date:release?.date || group?.publishedOn || '9999',
+          index:release?.index ?? 99,cards:[]});
       }
-      const set = sets.get(id);
-      const group = byGroup.get(String(card.groupId));
-      if (group?.publishedOn) set.date = group.publishedOn;
-      set.cards.push(card);
+      sets.get(id).cards.push(card);
     }
     for (const set of sets.values()) {
       set.cards.sort((a,b) => a.card_set_id.localeCompare(b.card_set_id,undefined,{numeric:true}));
     }
-    return [...sets.values()].sort((a,b) => (a.date || '9999').localeCompare(b.date || '9999') ||
+    return [...sets.values()].sort((a,b) => a.date.localeCompare(b.date) || a.index-b.index ||
       a.code.localeCompare(b.code,undefined,{numeric:true}));
   }
 
@@ -2534,8 +2554,11 @@
       : 'No Super Rares in the loaded catalog.';
     $('#sr-grid').innerHTML = visible.map(card => {
       const id = E.cardKey(card), owned = marks.has(id);
+      const number = NAV.printedNumber(card).toUpperCase();
+      const fallback = 'https://limitlesstcg.nyc3.cdn.digitaloceanspaces.com/one-piece/' +
+        number.split('-')[0] + '/' + number + '_EN.webp';
       return `<button type="button" class="sr-tile" aria-pressed="${owned}" data-sr-key="${esc(id)}">
-        <span class="sr-art">${card.card_image ? `<img src="${esc(card.card_image)}" loading="lazy" alt="">` : 'Artwork unavailable'}</span>
+        <span class="sr-art"><img src="${esc(card.card_image || fallback)}" data-fallback="${card.card_image ? esc(fallback) : ''}" loading="lazy" alt=""><span hidden>Artwork unavailable</span></span>
         <strong>${esc(card.card_name)}</strong><small>${esc(card.card_set_id || '')}</small></button>`;
     }).join('');
   }
@@ -2543,9 +2566,27 @@
   function wireSrChecklist() {
     on('#sr-master','panelopen',renderSrChecklist);
     on('#sr-set','change',renderSrChecklist);
-    on('#sr-grid','click',event=>{
-      const button = event.target.closest('[data-sr-key]');
-      if (!button) return;
+    const grid = $('#sr-grid'), panel = $('#sr-master');
+    grid.addEventListener('error', event => {
+      const img = event.target;
+      if (!(img instanceof HTMLImageElement)) return;
+      if (img.dataset.fallback) {
+        const fallback = img.dataset.fallback;
+        delete img.dataset.fallback;
+        img.src = fallback;
+      } else {
+        img.hidden = true;
+        img.nextElementSibling.hidden = false;
+      }
+    }, true);
+    let press;
+    function cancelHold() {
+      if (!press) return;
+      clearTimeout(press.timer);
+      press.button.classList.remove('sr-holding');
+      press = null;
+    }
+    function toggle(button) {
       const id = button.dataset.srKey, marks = new Set(collectionState().srChecklist || []);
       if (button.getAttribute('aria-pressed') === 'true') marks.delete(id);
       else marks.add(id);
@@ -2557,6 +2598,32 @@
       const tiles = $$('[data-sr-key]', $('#sr-grid'));
       $('#sr-progress').textContent = tiles.filter(tile => tile.getAttribute('aria-pressed') === 'true').length +
         ' of ' + tiles.length + ' marked';
+    }
+    grid.addEventListener('pointerdown', event => {
+      cancelHold();
+      const button = event.target.closest('[data-sr-key]');
+      if (!button || !event.isPrimary || event.button !== 0) return;
+      button.classList.add('sr-holding');
+      press = {id:event.pointerId, x:event.clientX, y:event.clientY, button, timer:setTimeout(() => {
+        cancelHold();
+        if (panel.open && button.isConnected && !document.hidden) toggle(button);
+      }, 500)};
+    });
+    window.addEventListener('pointermove', event => {
+      if (press?.id === event.pointerId && Math.hypot(event.clientX-press.x, event.clientY-press.y)>9) cancelHold();
+    }, {passive:true});
+    window.addEventListener('pointerdown', event => {
+      if (press && press.id !== event.pointerId) cancelHold();
+    }, true);
+    for (const type of ['pointerup','pointercancel','blur']) window.addEventListener(type,cancelHold);
+    panel.addEventListener('scroll',cancelHold,true);
+    panel.addEventListener('close',cancelHold);
+    document.addEventListener('visibilitychange',cancelHold);
+    grid.addEventListener('contextmenu', event => event.preventDefault());
+    grid.addEventListener('dragstart', event => event.preventDefault());
+    grid.addEventListener('click', event => {
+      const button = event.target.closest('[data-sr-key]');
+      if (button && event.detail === 0 && !event.pointerType) toggle(button);
     });
   }
 

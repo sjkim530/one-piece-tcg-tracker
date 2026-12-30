@@ -61,7 +61,7 @@ const OQ_NAV = (() => {
     const code = String(group.abbreviation || group.short || '').toUpperCase();
     const name = String(group.name || '').toLowerCase();
     if (/^ST-?\d/.test(code) || /^(SD01|LT-01)$/.test(code) || group.kind === 'deck' || /^(starter|ultra|structure) deck/.test(name)) return 'Starter';
-    if (/^(PRB-?\d|OP-CS|OP-RP)/.test(code) || /\b(collection sets?|revision pack|premium booster)\b/.test(name)) return 'Special';
+    if (/^(P(?:E|R)B-?\d|OP-CS|OP-RP)/.test(code) || /\b(collection sets?|revision pack|premium booster)\b/.test(name)) return 'Special';
     if (/^OP-(PR|DD)$/.test(code) || /(?:^|[ -])(PRE|RE|ANN)$/.test(code) || /\b(pre-release|prerelease|release event|anniversary|promotion|tournament|demo deck)\b/.test(name)) return 'Promo';
     if (/^(OP|EB)-?\d/.test(code) && !/\b(PRE|RE|ANN)\b/.test(code)) return 'Main';
     return 'Special';

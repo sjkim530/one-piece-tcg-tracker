@@ -204,6 +204,12 @@ test('SR checklist orders booster and extra sets by catalog release date and car
     {set_id:'OP-01',groupId:10,card_set_id:'OP01-025'},
     {set_id:'OP-01',groupId:10,card_set_id:'OP01-016'}
   ],[{group:'30',publishedOn:'2026-01-16'},{group:'10',publishedOn:'2022-12-02'},{group:'20',publishedOn:'2024-05-03'}]);
-  assert.deepEqual(Array.from(sets,set=>set.code),['OP-01','EB-01','OP-14 / EB-04','PRB-01']);
+  assert.deepEqual(Array.from(sets,set=>set.code),['OP-01','EB-01','PRB-01','EB-04']);
   assert.deepEqual(Array.from(sets[0].cards,card=>card.card_set_id),['OP01-016','OP01-025']);
+});
+
+test('announced PEB set receives a booster identity', () => {
+  const group=sourceHarness().SRC.classifyGroup({groupId:30000,abbreviation:'PEB-01',name:'Premium Extra Booster'},[]);
+  assert.equal(group.id,'PEB-01');
+  assert.equal(group.kind,'booster');
 });
