@@ -6,7 +6,7 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '4.9.9';
+  const APP_VERSION = '4.9.10';
   const NAV = OQ_NAV;
   const lastSold = OQ_LAST_SOLD.create({ base: () => SRC.base() });
 
@@ -2497,24 +2497,45 @@
     return [...originals.values()];
   }
 
+  function srChecklistSets(cards, groups) {
+    const byGroup = new Map(groups.map(group => [String(group.group),group]));
+    const sets = new Map();
+    for (const card of cards) {
+      const id = String(card.set_id);
+      if (!sets.has(id)) {
+        const code = (id.match(/[A-Z]+-?\d+/gi) || [id])
+          .map(part => part.replace(/^([a-z]+)-?(\d+)$/i,'$1-$2').toUpperCase()).join(' / ');
+        sets.set(id, {id, code, name:card.set_name || '', date:'', cards:[]});
+      }
+      const set = sets.get(id);
+      const group = byGroup.get(String(card.groupId));
+      if (group?.publishedOn) set.date = group.publishedOn;
+      set.cards.push(card);
+    }
+    for (const set of sets.values()) {
+      set.cards.sort((a,b) => a.card_set_id.localeCompare(b.card_set_id,undefined,{numeric:true}));
+    }
+    return [...sets.values()].sort((a,b) => (a.date || '9999').localeCompare(b.date || '9999') ||
+      a.code.localeCompare(b.code,undefined,{numeric:true}));
+  }
+
   function renderSrChecklist() {
     if (!$('#sr-master').open) return;
     const cards = baseSrCards(Object.values(S.byKey));
     const marks = new Set(collectionState().srChecklist || []);
-    const sets = new Map(cards.map(card => [String(card.set_id), card.set_name || String(card.set_id)]));
+    const sets = srChecklistSets(cards,S.catalogGroups);
     const picker = $('#sr-set'), selected = picker.value;
-    picker.innerHTML = '<option value="">All sets</option>' + [...sets].sort((a,b)=>a[1].localeCompare(b[1]))
-      .map(([id,name]) => `<option value="${esc(id)}">${esc(name)}</option>`).join('');
-    if (sets.has(selected)) picker.value = selected;
-    const visible = cards.filter(card => !picker.value || String(card.set_id) === picker.value)
-      .sort((a,b)=>String(a.card_set_id).localeCompare(String(b.card_set_id)) || a.card_name.localeCompare(b.card_name));
+    picker.innerHTML = '<option value="">All sets</option>' + sets.map(set =>
+      `<option value="${esc(set.id)}">${esc([set.code,set.name].filter(Boolean).join(' · '))}</option>`).join('');
+    if (sets.some(set => set.id === selected)) picker.value = selected;
+    const visible = sets.filter(set => !picker.value || set.id === picker.value).flatMap(set => set.cards);
     $('#sr-progress').textContent = visible.length
       ? visible.filter(card=>marks.has(E.cardKey(card))).length + ' of ' + visible.length + ' marked'
       : 'No Super Rares in the loaded catalog.';
     $('#sr-grid').innerHTML = visible.map(card => {
       const id = E.cardKey(card), owned = marks.has(id);
       return `<button type="button" class="sr-tile" aria-pressed="${owned}" data-sr-key="${esc(id)}">
-        <span class="sr-art">${card.card_image ? `<img src="${esc(card.card_image)}" loading="lazy" alt="">` : 'Artwork unavailable'}<b aria-hidden="true">${owned?'✓':'+'}</b></span>
+        <span class="sr-art">${card.card_image ? `<img src="${esc(card.card_image)}" loading="lazy" alt="">` : 'Artwork unavailable'}</span>
         <strong>${esc(card.card_name)}</strong><small>${esc(card.card_set_id || '')}</small></button>`;
     }).join('');
   }
@@ -2533,7 +2554,6 @@
         return;
       }
       button.setAttribute('aria-pressed', String(marks.has(id)));
-      $('b',button).textContent = marks.has(id) ? '✓' : '+';
       const tiles = $$('[data-sr-key]', $('#sr-grid'));
       $('#sr-progress').textContent = tiles.filter(tile => tile.getAttribute('aria-pressed') === 'true').length +
         ' of ' + tiles.length + ' marked';

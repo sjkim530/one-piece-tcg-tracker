@@ -193,3 +193,17 @@ test('SR master set counts original base numbers and excludes alternate, reprint
     {...base,id:108,card_name:'Mr.2.Bon.Kurei(Bentham)',card_set_id:'OP16-055',set_id:'OP-16'}];
   assert.deepEqual(Array.from(context.baseSrCards(inputs),c=>c.id),[100,106,108]);
 });
+
+test('SR checklist orders booster and extra sets by catalog release date and cards by number', () => {
+  const context = vm.createContext({});
+  vm.runInContext(app.slice(app.indexOf('  function srChecklistSets('),app.indexOf('  function renderSrChecklist(')),context);
+  const sets = context.srChecklistSets([
+    {set_id:'EB-01',groupId:20,card_set_id:'EB01-039'},
+    {set_id:'OP14-EB04',groupId:30,card_set_id:'EB04-012'},
+    {set_id:'PRB-01',card_set_id:'PRB01-001'},
+    {set_id:'OP-01',groupId:10,card_set_id:'OP01-025'},
+    {set_id:'OP-01',groupId:10,card_set_id:'OP01-016'}
+  ],[{group:'30',publishedOn:'2026-01-16'},{group:'10',publishedOn:'2022-12-02'},{group:'20',publishedOn:'2024-05-03'}]);
+  assert.deepEqual(Array.from(sets,set=>set.code),['OP-01','EB-01','OP-14 / EB-04','PRB-01']);
+  assert.deepEqual(Array.from(sets[0].cards,card=>card.card_set_id),['OP01-016','OP01-025']);
+});
