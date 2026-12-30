@@ -6,7 +6,7 @@
 (function (D, E, C) {
   'use strict';
 
-  const APP_VERSION = '4.9.8';
+  const APP_VERSION = '4.9.9';
   const NAV = OQ_NAV;
   const lastSold = OQ_LAST_SOLD.create({ base: () => SRC.base() });
 
@@ -2479,9 +2479,27 @@
     });
   }
 
+  function baseSrCards(cards) {
+    const originals = new Map();
+    for (const card of cards) {
+      if (!/^(SR|Super Rare)$/i.test(String(card.rarity).trim())) continue;
+      const number = NAV.printedNumber(card).toUpperCase();
+      const prefix = number.split('-')[0];
+      // Combined English releases such as OP14-EB04 contain base cards from both sets.
+      const release = String(card.originSet || card.set_id || '').toUpperCase().replace(/([A-Z])-(\d)/g, '$1$2');
+      if (!/^(?:[A-Z]+\d{2})(?:-[A-Z]+\d{2})*$/.test(release)) continue;
+      const codes = release.split('-');
+      if (!prefix || card.productKind === 'promo' || !codes.includes(prefix)) continue;
+      if (E.parseVariants(card.card_name).length || NAV.treatment(E.rarityBadge(card),card) !== 'Regular') continue;
+      const previous = originals.get(number);
+      if (!previous || Number(card.id) < Number(previous.id)) originals.set(number,card);
+    }
+    return [...originals.values()];
+  }
+
   function renderSrChecklist() {
     if (!$('#sr-master').open) return;
-    const cards = Object.values(S.byKey).filter(card => /^(sr|super rare)$/i.test(String(card.rarity).trim()));
+    const cards = baseSrCards(Object.values(S.byKey));
     const marks = new Set(collectionState().srChecklist || []);
     const sets = new Map(cards.map(card => [String(card.set_id), card.set_name || String(card.set_id)]));
     const picker = $('#sr-set'), selected = picker.value;

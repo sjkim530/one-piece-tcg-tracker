@@ -180,3 +180,16 @@ test('slide panel Back preserves current filters and Forward reopens the same pa
   assert.equal(panel.open,true);
   assert.equal(h.history.state.oqPanel,panel.id);
 });
+
+test('SR master set counts original base numbers and excludes alternate, reprint and prerelease products', () => {
+  const context = vm.createContext({NAV});
+  vm.runInContext(read('data.js')+'\n'+read('engine.js')+'\nconst E=OQ_ENGINE;\n'+
+    app.slice(app.indexOf('  function baseSrCards('),app.indexOf('  function renderSrChecklist(')), context);
+  const base = {id:100, card_name:'Kalifa', card_set_id:'OP18-100', set_id:'OP-18', rarity:'SR'};
+  const inputs = [base, {...base,id:101,card_name:'Kalifa (Alternate Art)'}, {...base,id:102,set_id:'PRB-03'},
+    {...base,id:103,card_name:'Kalifa (SP)'}, {...base,id:104,card_name:'Kalifa (Reprint)'}, {...base,id:105},
+    {...base,id:106,card_name:'Kikunojo - EB04-012',card_set_id:'EB04-012',set_id:'OP14-EB04'},
+    {...base,id:107,card_set_id:'ST01-012',originSet:'ST01-PRE',set_id:'ST-01'},
+    {...base,id:108,card_name:'Mr.2.Bon.Kurei(Bentham)',card_set_id:'OP16-055',set_id:'OP-16'}];
+  assert.deepEqual(Array.from(context.baseSrCards(inputs),c=>c.id),[100,106,108]);
+});
